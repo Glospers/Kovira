@@ -89,7 +89,7 @@ Coming soon.
 
 ## Install
 
-**Google Play** — coming soon.
+**Google Play** — https://play.google.com/store/apps/details?id=com.glosper.kovira&pcampaignid=web_share
 
 **iOS** — not yet. Planned, no date.
 
