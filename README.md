@@ -81,7 +81,7 @@ encryption.
   into. You can deny or revoke it from your device settings any time.
 - Notification access is used only for reminders you set up yourself.
 
-Read the full [Privacy Policy](https://thypsos.github.io/Kovira/privacy.html).
+Read the full [Privacy Policy](https://glospers.github.io/Kovira/privacy.html).
 
 ## Screenshots
 
@@ -113,7 +113,7 @@ No permission is requested unless you actually use the feature it powers.
 - **Material 3** — light and dark themes with adaptive colour accents
 - No third-party analytics, crash reporters, or ad SDKs
 
-Bugs and feature requests go in [Issues](https://github.com/Thypsos/Kovira/issues).
+Bugs and feature requests go in [Issues](https://github.com/Glospers/Kovira/issues).
 
 ## License
 
