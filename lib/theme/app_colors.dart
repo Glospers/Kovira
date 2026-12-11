@@ -78,6 +78,34 @@ class PageColors {
   static const Color goals = Colors.teal;
 }
 
+class DueColors {
+  static Color partialFill(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xFF3B3018)
+      : const Color(0xFFFFECB3);
+
+  static Color partialText(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xFFFFE09A)
+      : const Color(0xFF614400);
+
+  static Color clearedFill(BuildContext context) {
+    final theme = Theme.of(context);
+    if (theme.brightness == Brightness.dark) {
+      return AppColorsDark.primaryContainer;
+    }
+    return Color.alphaBlend(
+      AppColorsLight.primaryContainer.withValues(alpha: 0.45),
+      theme.cardColor,
+    );
+  }
+
+  static Color clearedText(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? AppColorsDark.onPrimaryContainer
+      : AppColorsLight.onPrimaryContainer;
+}
+
 class ProgressColors {
   static Color goalProgress(double ratio) {
     final r = ratio.clamp(0.0, 1.0);

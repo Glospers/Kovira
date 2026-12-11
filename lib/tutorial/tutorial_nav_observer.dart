@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import '../widgets/app_bar_icon_button.dart';
 
 class TutorialNavObserver extends NavigatorObserver {
   TutorialNavObserver._();
@@ -13,11 +14,18 @@ class TutorialNavObserver extends NavigatorObserver {
   void unregister(VoidCallback dismiss) => _dismissers.remove(dismiss);
 
   void notifyDismiss() {
+    AppBarIconButton.dismissTooltips();
     if (_dismissers.isEmpty) return;
     final snapshot = List<VoidCallback>.from(_dismissers);
     for (final d in snapshot) {
       d();
     }
+  }
+
+  @override
+  void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
+    super.didChangeTop(topRoute, previousTopRoute);
+    AppBarIconButton.dismissTooltips();
   }
 
   @override

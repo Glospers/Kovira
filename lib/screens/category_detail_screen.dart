@@ -4,11 +4,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/database_helper.dart';
 import '../models/bill_template.dart';
 import '../models/category.dart';
+import '../models/due_group.dart';
 import '../models/income_source.dart';
 import '../models/ledger_entry.dart';
+import '../models/record_sort.dart';
+import '../theme/app_colors.dart';
 import '../utils/money_input.dart';
+import '../widgets/ledger_detail_header.dart';
+import '../widgets/ledger_detail_controls.dart';
 import 'add_entry_screen.dart';
-import 'records_screen.dart' show RecordSort;
+import 'due_history_screen.dart';
 
 class CategoryDetailScreen extends StatefulWidget {
   final Category category;
@@ -17,10 +22,13 @@ class CategoryDetailScreen extends StatefulWidget {
   State<CategoryDetailScreen> createState() => _CategoryDetailScreenState();
 }
 
+typedef _ExpenseRow = ({LedgerEntry entry, int amount});
+
 class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
   static const _sortPrefsKey = 'category_detail_sort_mode';
 
   List<LedgerEntry> entries = [];
+  Set<DueKey> _openDues = {};
   List<IncomeSource> sources = [];
   List<BillTemplate> _bills = [];
   int _budget = 0;
@@ -57,16 +65,26 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
   }
 
   Future<void> _load() async {
-    entries = await DatabaseHelper.instance.getEntriesForCategory(
-      widget.category.id!,
+    final db = DatabaseHelper.instance;
+    final categoryId = widget.category.id!;
+    final categoryEntries = await db.getEntriesForCategory(
+      categoryId,
       DateTime.now(),
     );
-    sources = await DatabaseHelper.instance.getAllSources();
-    _bills = await DatabaseHelper.instance.getBillTemplates();
-    _budget = await DatabaseHelper.instance.getBudgetForCategory(
-      widget.category.id!,
-    );
-    setState(() {});
+    final dueGroups = await db.getDueGroups(categoryId: categoryId);
+    sources = await db.getAllSources();
+    _bills = await db.getBillTemplates();
+    _budget = await db.getBudgetForCategory(categoryId);
+    if (!mounted) return;
+    setState(() {
+      entries = categoryEntries
+          .where((e) => e.clearedExpenseAmount > 0)
+          .toList();
+      _openDues = {
+        for (final group in dueGroups)
+          if (group.remainingDue > 0) group.key,
+      };
+    });
   }
 
   IncomeSource? _sourceOf(int id) =>
@@ -171,8 +189,6 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
           return false;
         }
       }
-      if (_minCents != null && e.amount < _minCents!) return false;
-      if (_maxCents != null && e.amount > _maxCents!) return false;
       if (_selectedAccounts.isNotEmpty &&
           !_selectedAccounts.contains(e.sourceId)) {
         return false;
@@ -187,14 +203,25 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
       _maxCents != null ||
       _selectedAccounts.isNotEmpty;
 
-  List<LedgerEntry> get _sortedEntries {
-    final list = _applyFilters(entries);
+  List<_ExpenseRow> get _sortedEntries {
+    final filtered = _applyFilters(entries);
+    final list = <_ExpenseRow>[
+      for (final entry in filtered)
+        if (!entry.isDueExpense)
+          (entry: entry, amount: entry.clearedExpenseAmount),
+      for (final group in DueGroup.fromEntries(filtered))
+        (entry: group.entries.last, amount: group.paidAmount),
+    ];
+    list.removeWhere((row) {
+      return (_minCents != null && row.amount < _minCents!) ||
+          (_maxCents != null && row.amount > _maxCents!);
+    });
     switch (_sort) {
       case RecordSort.dateDesc:
-        list.sort((a, b) => b.date.compareTo(a.date));
+        list.sort((a, b) => b.entry.date.compareTo(a.entry.date));
         break;
       case RecordSort.dateAsc:
-        list.sort((a, b) => a.date.compareTo(b.date));
+        list.sort((a, b) => a.entry.date.compareTo(b.entry.date));
         break;
       case RecordSort.amountDesc:
         list.sort((a, b) => b.amount.compareTo(a.amount));
@@ -206,53 +233,18 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
     return list;
   }
 
-  Widget _sortToggleChip(
-    String label,
-    RecordSort desc,
-    RecordSort asc,
-    ColorScheme cs,
-  ) {
-    final active = _sort == desc || _sort == asc;
-    final isAsc = _sort == asc;
-    final activeBg = active
-        ? (isAsc ? Colors.teal.shade600 : Colors.deepOrange.shade600)
-        : cs.surfaceContainerHighest;
-    return Padding(
-      padding: const EdgeInsets.only(right: 4),
-      child: GestureDetector(
-        onTap: () => _setSort(!active ? desc : (isAsc ? desc : asc)),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-          decoration: BoxDecoration(
-            color: activeBg,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: active ? Colors.white : cs.onSurface,
-                ),
-              ),
-              const SizedBox(width: 3),
-              Icon(
-                active
-                    ? (isAsc ? Icons.arrow_upward : Icons.arrow_downward)
-                    : Icons.unfold_more,
-                size: 11,
-                color: active
-                    ? Colors.white
-                    : cs.onSurface.withValues(alpha: 0.5),
-              ),
-            ],
-          ),
+  Future<void> _openDueHistory(LedgerEntry entry) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DueHistoryScreen(
+          dueKey: DueGroup.keyFor(entry),
+          name: entry.name,
+          categoryIcon: widget.category.icon,
         ),
       ),
     );
+    if (mounted) _load();
   }
 
   Widget _filterButton(ColorScheme cs) {
@@ -502,45 +494,21 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final total = entries.fold<int>(0, (s, e) => s + e.amount);
+    final total = entries.fold<int>(0, (s, e) => s + e.clearedExpenseAmount);
     final sorted = _sortedEntries;
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          children: [
-            Text(widget.category.icon, style: const TextStyle(fontSize: 26)),
-            const SizedBox(width: 10),
-            Text(widget.category.name, style: const TextStyle(fontSize: 20)),
-          ],
+        title: LedgerDetailTitle(
+          icon: widget.category.icon,
+          title: widget.category.name,
         ),
       ),
       body: Column(
         children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(24),
-            color: Colors.red.shade50,
-            child: Column(
-              children: [
-                Text(
-                  'Total this month',
-                  style: TextStyle(color: Colors.red.shade300, fontSize: 15),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  formatMoney(total),
-                  style: const TextStyle(
-                    fontSize: 32,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.red,
-                  ),
-                ),
-                if (_budget > 0) ...[
-                  const SizedBox(height: 14),
-                  _budgetProgressBar(total, _budget),
-                ],
-              ],
-            ),
+          LedgerDetailAmountHeader(
+            label: 'Total this month',
+            amount: total,
+            detail: _budget > 0 ? _budgetProgressBar(total, _budget) : null,
           ),
           if (entries.isNotEmpty)
             Padding(
@@ -550,21 +518,9 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
                   Expanded(
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          _sortToggleChip(
-                            'Date',
-                            RecordSort.dateDesc,
-                            RecordSort.dateAsc,
-                            Theme.of(context).colorScheme,
-                          ),
-                          _sortToggleChip(
-                            'Amount',
-                            RecordSort.amountDesc,
-                            RecordSort.amountAsc,
-                            Theme.of(context).colorScheme,
-                          ),
-                        ],
+                      child: LedgerDetailSortControls(
+                        sort: _sort,
+                        onChanged: _setSort,
                       ),
                     ),
                   ),
@@ -583,10 +539,17 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
                 : ListView.builder(
                     itemCount: sorted.length,
                     itemBuilder: (_, i) {
-                      final e = sorted[i];
-                      final source = _sourceOf(e.sourceId);
+                      final row = sorted[i];
+                      final e = row.entry;
+                      final hasDueHistory = e.isDueExpense;
+                      final partial = hasDueHistory &&
+                          _openDues.contains(DueGroup.keyFor(e));
+                      final source = hasDueHistory ? null : _sourceOf(e.sourceId);
                       final bill = _billFor(e);
                       return ListTile(
+                        tileColor: partial
+                            ? DueColors.partialFill(context)
+                            : null,
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 20,
                           vertical: 4,
@@ -607,56 +570,38 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
                           style: const TextStyle(fontSize: 17),
                         ),
                         subtitle: Text(
-                          '${DateFormat('dd MMM').format(e.date)}${source != null ? ' · ${source.icon} ${source.name}' : ''}${e.status == 'due' ? ' · due' : ''}',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: Colors.grey,
-                          ),
-                        ),
-                        trailing: Text(
-                          formatMoney(e.amount),
+                          '${DateFormat('dd MMM').format(e.date)}${source != null ? ' · ${source.icon} ${source.name}' : ''}${partial ? ' · Partial payment' : ''}',
                           style: TextStyle(
-                            fontWeight: FontWeight.w500,
-                            fontSize: 17,
-                            color: e.status == 'due'
-                                ? Colors.orange
-                                : Colors.red,
+                            fontSize: 13,
+                            color: partial
+                                ? DueColors.partialText(context)
+                                : Colors.grey,
                           ),
                         ),
-                        onLongPress: () async {
-                          final action = await showModalBottomSheet<String>(
-                            context: context,
-                            builder: (_) => SafeArea(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  ListTile(
-                                    leading: const Icon(Icons.edit, size: 24),
-                                    title: const Text(
-                                      'Edit',
-                                      style: TextStyle(fontSize: 17),
-                                    ),
-                                    onTap: () => Navigator.pop(context, 'edit'),
-                                  ),
-                                  ListTile(
-                                    leading: const Icon(
-                                      Icons.delete,
-                                      color: Colors.red,
-                                      size: 24,
-                                    ),
-                                    title: const Text(
-                                      'Delete',
-                                      style: TextStyle(fontSize: 17),
-                                    ),
-                                    onTap: () =>
-                                        Navigator.pop(context, 'delete'),
-                                  ),
-                                ],
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              formatMoney(row.amount),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w500,
+                                fontSize: 17,
+                                color: partial ? DueColors.partialText(context) : Colors.red,
                               ),
                             ),
-                          );
+                            if (hasDueHistory)
+                              const Icon(Icons.chevron_right, size: 18),
+                          ],
+                        ),
+                        onTap: hasDueHistory ? () => _openDueHistory(e) : null,
+                        onLongPress: () async {
+                          if (hasDueHistory) {
+                            await _openDueHistory(e);
+                            return;
+                          }
+                          final action = await showLedgerEntryActions(context);
                           if (!context.mounted) return;
-                          if (action == 'edit') {
+                          if (action == LedgerEntryAction.edit) {
                             final c = await Navigator.push(
                               context,
                               MaterialPageRoute(
@@ -664,7 +609,7 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
                               ),
                             );
                             if (c == true) _load();
-                          } else if (action == 'delete') {
+                          } else if (action == LedgerEntryAction.delete) {
                             await DatabaseHelper.instance.deleteEntry(e.id!);
                             _load();
                           }

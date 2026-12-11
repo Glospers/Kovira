@@ -5,6 +5,7 @@ import 'package:in_app_update/in_app_update.dart';
 import 'data/settings_service.dart';
 import 'screens/welcome_screen.dart';
 import 'tutorial/tutorial_nav_observer.dart';
+import 'widgets/app_bar_icon_button.dart';
 import 'widgets/main_shell.dart';
 import 'theme/app_colors.dart';
 
@@ -28,12 +29,39 @@ class KoviraApp extends StatefulWidget {
 class _KoviraAppState extends State<KoviraApp> {
   bool _welcomeSeen = true;
   bool _loaded = false;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onInactive: AppBarIconButton.dismissTooltips,
+    );
     _loadSettings();
     _checkForAppUpdate();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  TooltipThemeData _tooltipTheme(ColorScheme colors) {
+    return TooltipThemeData(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest,
+        border: Border.all(color: colors.outline.withValues(alpha: 0.5)),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      textStyle: TextStyle(
+        color: colors.onSurface,
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      margin: const EdgeInsets.symmetric(horizontal: 8),
+    );
   }
 
   Future<void> _checkForAppUpdate() async {
@@ -111,6 +139,7 @@ class _KoviraAppState extends State<KoviraApp> {
     return ThemeData(
       useMaterial3: true,
       colorScheme: cs,
+      tooltipTheme: _tooltipTheme(cs),
       scaffoldBackgroundColor: AppColorsLight.scaffoldBg,
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColorsLight.scaffoldBg,
@@ -194,6 +223,7 @@ class _KoviraAppState extends State<KoviraApp> {
     return ThemeData(
       useMaterial3: true,
       colorScheme: cs,
+      tooltipTheme: _tooltipTheme(cs),
       scaffoldBackgroundColor: bg,
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {

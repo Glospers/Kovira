@@ -5,16 +5,30 @@ import '../tutorial/tutorial_targets.dart';
 import 'main_menu_sheet.dart';
 import 'main_shell.dart';
 
-class MainTabBar extends StatelessWidget {
+class MainTabBar extends StatefulWidget {
+  static const double barHeight = 64;
+
   final MainScreen current;
+  final PageController? pageController;
   final void Function(MainScreen target)? onTabTap;
   final bool transparentBg;
   const MainTabBar({
     super.key,
     required this.current,
+    this.pageController,
     this.onTabTap,
     this.transparentBg = false,
   });
+
+  @override
+  State<MainTabBar> createState() => _MainTabBarState();
+}
+
+class _MainTabBarState extends State<MainTabBar> {
+  static const _snapDuration = Duration(milliseconds: 170);
+  double? _dragPosition;
+  bool _trackingDrag = false;
+  int _dragSequence = 0;
 
   static const List<MainScreen> _order = [
     MainScreen.records,
@@ -66,78 +80,82 @@ class MainTabBar extends StatelessWidget {
 
   Color _color(MainScreen s) => MainScreenChrome.of(s).color;
 
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Material(
-      color: transparentBg ? Colors.transparent : cs.surface,
-      elevation: transparentBg ? 0 : 8,
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 64,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: _order
-                .map(
-                  (s) => Expanded(
-                    child: _Tab(
-                      page: s,
-                      active: s == current,
-                      color: _color(s),
-                      idleIcon: _idleIcon(s),
-                      label: _shortLabel(s),
-                      isDark: isDark,
-                      customTap: onTabTap == null ? null : () => onTabTap!(s),
-                      showFloatingButton: !transparentBg,
-                    ),
-                  ),
-                )
-                .toList(),
-          ),
-        ),
-      ),
+  void _updateDrag(double x, double width) {
+    if (width <= 0) return;
+    final fromStart = Directionality.of(context) == TextDirection.rtl
+        ? width - x
+        : x;
+    final position = (fromStart / width * _order.length - 0.5).clamp(
+      0.0,
+      _order.length - 1.0,
     );
+    if (!_trackingDrag) _dragSequence++;
+    if (position == _dragPosition && _trackingDrag) return;
+    setState(() {
+      _trackingDrag = true;
+      _dragPosition = position;
+    });
   }
-}
 
-class _Tab extends StatelessWidget {
-  final MainScreen page;
-  final bool active;
-  final Color color;
-  final IconData idleIcon;
-  final String label;
-  final bool isDark;
-  final VoidCallback? customTap;
-  final bool showFloatingButton;
+  void _cancelDrag() {
+    if (_dragPosition == null) return;
+    _dragSequence++;
+    setState(() {
+      _trackingDrag = false;
+      _dragPosition = null;
+    });
+  }
 
-  const _Tab({
-    required this.page,
-    required this.active,
-    required this.color,
-    required this.idleIcon,
-    required this.label,
-    required this.isDark,
-    this.customTap,
-    this.showFloatingButton = true,
-  });
+  Future<void> _finishDrag() async {
+    final position = _dragPosition;
+    if (position == null) return;
+    final index = position.round();
+    final target = _order[index];
+    final onTabTap = widget.onTabTap;
+    if (onTabTap != null) {
+      _cancelDrag();
+      if (target != widget.current) onTabTap(target);
+      return;
+    }
+    final sequence = _dragSequence;
+    final shell = MainShell.maybeOf(context);
+    setState(() {
+      _trackingDrag = false;
+      _dragPosition = index.toDouble();
+    });
+    await Future.wait([
+      Future<void>.delayed(_snapDuration),
+      if (shell != null && target != widget.current) shell.gotoPage(target),
+    ]);
+    if (mounted && sequence == _dragSequence) _cancelDrag();
+  }
 
-  void _onTap(BuildContext context) {
-    if (customTap != null) {
-      customTap!();
+  void _selectTab(MainScreen target) {
+    final onTabTap = widget.onTabTap;
+    if (onTabTap != null) {
+      onTabTap(target);
       return;
     }
     final shell = MainShell.maybeOf(context);
-    if (shell == null) return;
-    if (active) {
-      shell.fireCurrentPagePrimaryAction();
+    if (target == widget.current) {
+      shell?.fireCurrentPagePrimaryAction();
     } else {
-      shell.gotoPage(page);
+      shell?.gotoPage(target);
     }
   }
 
-  IconData _activeActionIcon(bool isGraph) {
+  double _pagePosition() {
+    final controller = widget.pageController;
+    if (controller != null &&
+        controller.hasClients &&
+        controller.position.hasContentDimensions) {
+      final page = controller.page;
+      if (page != null) return page.clamp(0.0, _order.length - 1.0);
+    }
+    return _order.indexOf(widget.current).toDouble();
+  }
+
+  IconData _activeActionIcon(MainScreen page, bool isGraph) {
     if (page == MainScreen.records) {
       return isGraph ? Icons.history : Icons.bar_chart;
     }
@@ -146,11 +164,128 @@ class _Tab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final iconColor = active ? color : color.withValues(alpha: 0.40);
-    final labelColor = active ? color : color.withValues(alpha: 0.55);
+    final cs = Theme.of(context).colorScheme;
+    final showFloatingButton = !widget.transparentBg;
+    final topSpace = showFloatingButton ? 16.0 : 0.0;
+    return Material(
+      type: MaterialType.transparency,
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: MainTabBar.barHeight + topSpace,
+          child: LayoutBuilder(
+            builder: (_, constraints) => GestureDetector(
+              behavior: HitTestBehavior.deferToChild,
+              onHorizontalDragStart: (details) =>
+                  _updateDrag(details.localPosition.dx, constraints.maxWidth),
+              onHorizontalDragUpdate: (details) =>
+                  _updateDrag(details.localPosition.dx, constraints.maxWidth),
+              onHorizontalDragEnd: (_) => _finishDrag(),
+              onHorizontalDragCancel: _cancelDrag,
+              child: AnimatedBuilder(
+                animation: widget.pageController ?? kAlwaysDismissedAnimation,
+                builder: (_, _) {
+                  final position = _dragPosition ?? _pagePosition();
+                  final nearest = position.round();
+                  final tabWidth = constraints.maxWidth / _order.length;
+                  final buttonSize = tabWidth.clamp(0.0, 52.0);
+                  final snap = !_trackingDrag && _dragPosition != null
+                      ? _snapDuration
+                      : Duration.zero;
+                  final strengths = [
+                    for (var index = 0; index < _order.length; index++)
+                      (1 - (position - index).abs()).clamp(0.0, 1.0),
+                  ];
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned.fill(
+                        top: topSpace,
+                        child: ColoredBox(
+                          color: widget.transparentBg
+                              ? Colors.transparent
+                              : cs.surface,
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: Row(
+                              children: [
+                                for (final (index, page) in _order.indexed)
+                                  Expanded(
+                                    child: _Tab(
+                                      highlighted: index == nearest,
+                                      strength: strengths[index],
+                                      color: _color(page),
+                                      idleIcon: _idleIcon(page),
+                                      label: _shortLabel(page),
+                                      hasPopUp: showFloatingButton,
+                                      onTap: () => _selectTab(page),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (showFloatingButton)
+                        for (final (index, page) in _order.indexed)
+                          PositionedDirectional(
+                            start: index * tabWidth,
+                            width: tabWidth,
+                            top: 0,
+                            child: Center(
+                              child: _TabPopUp(
+                                strength: strengths[index],
+                                duration: snap,
+                                isTutorialTarget: page == widget.current,
+                                onTap: () => _selectTab(page),
+                                child: _ActiveFloatingButton(
+                                  page: page,
+                                  size: buttonSize,
+                                  color: _color(page),
+                                  iconBuilder: (isGraph) =>
+                                      _activeActionIcon(page, isGraph),
+                                ),
+                              ),
+                            ),
+                          ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Tab extends StatelessWidget {
+  final bool highlighted;
+  final double strength;
+  final Color color;
+  final IconData idleIcon;
+  final String label;
+  final VoidCallback onTap;
+  final bool hasPopUp;
+
+  const _Tab({
+    required this.highlighted,
+    required this.strength,
+    required this.color,
+    required this.idleIcon,
+    required this.label,
+    required this.onTap,
+    required this.hasPopUp,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final iconAlpha = hasPopUp ? 0.40 * (1 - strength) : 0.40 + 0.60 * strength;
+    final labelColor = color.withValues(alpha: 0.55 + 0.45 * strength);
 
     return InkWell(
-      onTap: () => _onTap(context),
+      onTap: onTap,
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
         padding: const EdgeInsets.symmetric(vertical: 4),
@@ -159,27 +294,11 @@ class _Tab extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             SizedBox(
-              width: 48,
               height: 22,
-              child: Stack(
-                clipBehavior: Clip.none,
-                alignment: Alignment.center,
-                children: [
-                  if (!active || !showFloatingButton)
-                    Center(child: Icon(idleIcon, size: 22, color: iconColor))
-                  else
-                    Positioned(
-                      top: -22,
-                      child: TutorialTarget(
-                        id: TutorialTargetIds.tabActiveAdd,
-                        child: _ActiveFloatingButton(
-                          page: page,
-                          color: color,
-                          iconBuilder: _activeActionIcon,
-                        ),
-                      ),
-                    ),
-                ],
+              child: Icon(
+                idleIcon,
+                size: 22,
+                color: color.withValues(alpha: iconAlpha),
               ),
             ),
             const SizedBox(height: 2),
@@ -190,7 +309,7 @@ class _Tab extends StatelessWidget {
               softWrap: false,
               style: TextStyle(
                 fontSize: 10.5,
-                fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                fontWeight: highlighted ? FontWeight.w800 : FontWeight.w600,
                 color: labelColor,
                 letterSpacing: 0.1,
               ),
@@ -202,13 +321,65 @@ class _Tab extends StatelessWidget {
   }
 }
 
+class _TabPopUp extends StatelessWidget {
+  final double strength;
+  final Duration duration;
+  final bool isTutorialTarget;
+  final VoidCallback onTap;
+  final Widget child;
+
+  const _TabPopUp({
+    required this.strength,
+    required this.duration,
+    required this.isTutorialTarget,
+    required this.onTap,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final button = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: child,
+    );
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: strength),
+      duration: duration,
+      curve: Curves.easeOutBack,
+      child: isTutorialTarget
+          ? TutorialTarget(id: TutorialTargetIds.tabActiveAdd, child: button)
+          : button,
+      builder: (_, value, button) {
+        if (value <= 0) return const SizedBox.shrink();
+        final visibleStrength = value.clamp(0.0, 1.0);
+        final restingDrop =
+            24 * (1 - Curves.easeOutQuad.transform(visibleStrength));
+        final bounce = 44 * (value - visibleStrength);
+        return IgnorePointer(
+          ignoring: visibleStrength < 0.5,
+          child: Transform.translate(
+            offset: Offset(0, restingDrop - bounce),
+            child: Transform.scale(
+              scale: 0.55 + 0.45 * visibleStrength,
+              child: Opacity(opacity: visibleStrength, child: button),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _ActiveFloatingButton extends StatelessWidget {
   final MainScreen page;
+  final double size;
   final Color color;
   final IconData Function(bool isGraph) iconBuilder;
 
   const _ActiveFloatingButton({
     required this.page,
+    required this.size,
     required this.color,
     required this.iconBuilder,
   });
@@ -217,8 +388,8 @@ class _ActiveFloatingButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final scaffoldBg = Theme.of(context).scaffoldBackgroundColor;
     return Container(
-      width: 52,
-      height: 52,
+      width: size,
+      height: size,
       decoration: BoxDecoration(
         color: color,
         shape: BoxShape.circle,

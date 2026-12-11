@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/app_bar_icon_button.dart';
 import '../data/database_helper.dart';
 import '../tutorial/learn_button.dart';
 import '../models/goal.dart';
@@ -716,13 +717,7 @@ class _GoalsScreenState extends State<GoalsScreen>
         ),
         actions: [
           const LearnButton(page: MainScreen.goals),
-          IconButton(
-            icon: const SpinningIcon(
-              icon: Icons.settings_outlined,
-              size: 24,
-              period: Duration(seconds: 18),
-            ),
-            tooltip: 'Settings',
+          AppBarIconButton.settings(
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const SettingsScreen()),

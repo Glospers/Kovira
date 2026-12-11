@@ -48,7 +48,8 @@ class _AddEntryScreenState extends State<AddEntryScreen>
   final _amountFocus = FocusNode();
   final _scrollCtrl = ScrollController();
   final _nameSuggestionsKey = GlobalKey();
-  bool _forceExit = false;
+
+  bool get _hasClearedDue => (widget.existing?.paidAmount ?? 0) > 0;
 
   @override
   void initState() {
@@ -186,7 +187,7 @@ class _AddEntryScreenState extends State<AddEntryScreen>
 
   _Phase _nextOf(_Phase cur) {
     if (cur == _Phase.paidOrDue) {
-      return _status == 'due' ? _Phase.category : _Phase.source;
+      return _status == 'due' || _hasClearedDue ? _Phase.category : _Phase.source;
     }
     if (cur == _Phase.source) return _Phase.category;
 
@@ -229,7 +230,7 @@ class _AddEntryScreenState extends State<AddEntryScreen>
     if (cur == _Phase.amount) return _Phase.category;
     if (cur == _Phase.name) return _Phase.category;
     if (cur == _Phase.category) {
-      return _status == 'due' ? _Phase.paidOrDue : _Phase.source;
+      return _status == 'due' || _hasClearedDue ? _Phase.paidOrDue : _Phase.source;
     }
     if (cur == _Phase.source) return _Phase.paidOrDue;
     return _Phase.paidOrDue;
@@ -303,7 +304,7 @@ class _AddEntryScreenState extends State<AddEntryScreen>
       _snack('Pick a tag for this expense.');
       return;
     }
-    if (_status != 'due' && _src == null) {
+    if (_status != 'due' && !_hasClearedDue && _src == null) {
       _snack('Pick which income source you paid from.');
       return;
     }
@@ -313,7 +314,9 @@ class _AddEntryScreenState extends State<AddEntryScreen>
     }
     if (_amountError != null) setState(() => _amountError = null);
     final name = _name.isEmpty ? (_cat?.name ?? 'Expense') : _name;
-    final srcId = _status == 'due'
+    final srcId = _hasClearedDue
+        ? widget.existing!.sourceId
+        : _status == 'due'
         ? (_sources.isNotEmpty ? _sources.first.id! : 1)
         : _src!.id!;
     final entry = LedgerEntry(
@@ -326,10 +329,27 @@ class _AddEntryScreenState extends State<AddEntryScreen>
       date: _date,
       status: _status,
     );
-    if (widget.existing != null) {
-      await DatabaseHelper.instance.deleteEntry(widget.existing!.id!);
+    final db = DatabaseHelper.instance;
+    if (_hasClearedDue) {
+      final paid = widget.existing!.paidAmount;
+      if (_amount < paid) {
+        setState(
+          () => _amountError = '${formatMoney(paid)} has already been paid',
+        );
+        return;
+      }
+      final saved = await db.updateDueWithPayments(entry);
+      if (!mounted) return;
+      if (!saved) {
+        _snack('This due changed. Reopen it to edit the latest amount.');
+        return;
+      }
+    } else {
+      if (widget.existing != null) {
+        await db.deleteEntry(widget.existing!.id!);
+      }
+      await db.addExpense(entry);
     }
-    await DatabaseHelper.instance.addExpense(entry);
     if (!mounted) return;
     Navigator.pop(context, true);
   }
@@ -353,7 +373,7 @@ class _AddEntryScreenState extends State<AddEntryScreen>
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: _forceExit || _phase == _Phase.paidOrDue,
+      canPop: _phase == _Phase.paidOrDue,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
@@ -388,10 +408,7 @@ class _AddEntryScreenState extends State<AddEntryScreen>
           actions: [
             IconButton(
               tooltip: 'Discard and close',
-              onPressed: () {
-                setState(() => _forceExit = true);
-                Navigator.of(context).maybePop();
-              },
+              onPressed: () => Navigator.pop(context),
               icon: const Icon(Icons.close, size: 26),
             ),
             IconButton(
@@ -432,7 +449,7 @@ class _AddEntryScreenState extends State<AddEntryScreen>
   Widget _progressBubbles() {
     final cs = Theme.of(context).colorScheme;
 
-    final phases = _status == 'due'
+    final phases = _status == 'due' || _hasClearedDue
         ? [_Phase.paidOrDue, _Phase.category, _Phase.amount, _Phase.name]
         : [
             _Phase.paidOrDue,
@@ -639,6 +656,7 @@ class _AddEntryScreenState extends State<AddEntryScreen>
     }
 
     if (_status != 'due' &&
+        !_hasClearedDue &&
         _phase.index > _Phase.source.index &&
         _src != null) {
       out.add(
@@ -740,6 +758,14 @@ class _AddEntryScreenState extends State<AddEntryScreen>
   }
 
   Widget _inPaidOrDue() {
+    if (_hasClearedDue) {
+      return _bigOption(
+        icon: '✅',
+        label: '${formatMoney(widget.existing!.paidAmount)} already paid',
+        subtitle: 'Continue editing',
+        onTap: _advance,
+      );
+    }
     return TutorialTarget(
       id: TutorialTargetIds.entryPaidDue,
       child: Column(

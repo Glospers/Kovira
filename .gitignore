@@ -30,7 +30,8 @@ ios/Flutter/ephemeral/
 Thumbs.db
 
 # Logs
-*.logkey.properties
+*.log
+key.properties
 *.jks
 *.keystore
 
@@ -55,4 +56,3 @@ android/gradle.properties
 tree.txt
 strip_comments.py
 flutter_*.png
-.github/java-upgrade/

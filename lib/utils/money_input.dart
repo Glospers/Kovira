@@ -5,12 +5,16 @@ import '../data/settings_service.dart';
 final NumberFormat _displaySep = NumberFormat('#,##0');
 final NumberFormat _displayNoSep = NumberFormat('0');
 
-int? parseCents(String? text) {
+int? parseCents(String? text, {bool allowNegative = false}) {
   if (text == null) return null;
   final trimmed = text.trim();
   if (trimmed.isEmpty) return null;
 
-  final cleaned = trimmed.replaceAll(',', '');
+  final negative = trimmed.startsWith('-');
+  if (negative && !allowNegative) return null;
+  final sign = negative ? -1 : 1;
+  final magnitude = negative ? trimmed.substring(1) : trimmed;
+  final cleaned = magnitude.replaceAll(',', '');
 
   if ('.'.allMatches(cleaned).length > 1) return null;
 
@@ -22,7 +26,8 @@ int? parseCents(String? text) {
   if (!RegExp(r'^\d*$').hasMatch(wholePart)) return null;
   if (!RegExp(r'^\d*$').hasMatch(fracPart)) return null;
 
-  final whole = wholePart.isEmpty ? 0 : int.parse(wholePart);
+  final whole = wholePart.isEmpty ? 0 : int.tryParse(wholePart);
+  if (whole == null) return null;
 
   String frac = fracPart;
   if (frac.length > 2) {
@@ -31,7 +36,7 @@ int? parseCents(String? text) {
     if (halfDigit >= 5) {
       int f = int.parse(frac) + 1;
       if (f == 100) {
-        return (whole + 1) * 100;
+        return sign * (whole + 1) * 100;
       }
       frac = f.toString().padLeft(2, '0');
     }
@@ -40,7 +45,7 @@ int? parseCents(String? text) {
   } else if (frac.isEmpty) {
     frac = '00';
   }
-  return whole * 100 + int.parse(frac);
+  return sign * (whole * 100 + int.parse(frac));
 }
 
 String formatMoney(int cents, {bool trimZeroDecimals = false}) {
@@ -74,6 +79,10 @@ String formatMoneyCompact(int cents) {
 /// insert thousands separators as the user types — that's handled visually
 
 class MoneyInputFormatter extends TextInputFormatter {
+  final bool allowNegative;
+
+  MoneyInputFormatter({this.allowNegative = false});
+
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
@@ -82,7 +91,8 @@ class MoneyInputFormatter extends TextInputFormatter {
     final text = newValue.text;
     if (text.isEmpty) return newValue;
 
-    if (!RegExp(r'^[\d,.]*$').hasMatch(text)) return oldValue;
+    final pattern = allowNegative ? r'^-?[\d,.]*$' : r'^[\d,.]*$';
+    if (!RegExp(pattern).hasMatch(text)) return oldValue;
 
     if ('.'.allMatches(text).length > 1) return oldValue;
 

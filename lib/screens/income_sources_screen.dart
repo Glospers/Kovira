@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/app_bar_icon_button.dart';
 import 'package:intl/intl.dart';
 import '../data/database_helper.dart';
 import '../tutorial/learn_button.dart';
@@ -819,53 +820,90 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
   }
 
   Future<void> _adjustBalance(IncomeSource s) async {
-    final ctrl = TextEditingController(text: formatMoneyCompact(s.balance));
-    final ok = await showDialog<bool>(
+    final formKey = GlobalKey<FormState>();
+    var balance = s.balance;
+    final newBalance = await showDialog<int>(
       context: context,
-      builder: (dlgCtx) => AlertDialog(
-        title: Text('Adjust ${s.name}', style: const TextStyle(fontSize: 20)),
-
-        content: SizedBox(
-          width: 320,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: ctrl,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                inputFormatters: [MoneyInputFormatter()],
-                style: const TextStyle(fontSize: 18),
-                autofocus: true,
-                decoration: InputDecoration(
-                  labelText: 'New balance',
-                  prefixIcon: amountPrefixIcon(dlgCtx),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
+      useSafeArea: false,
+      builder: (dlgCtx) => MediaQuery.removeViewInsets(
+        context: dlgCtx,
+        removeBottom: true,
+        child: Dialog(
+          alignment: const Alignment(0, -0.30),
+          insetPadding: MediaQuery.viewPaddingOf(dlgCtx) +
+              const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+          child: SizedBox(
+            width: 320,
+            height: 224,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Adjust ${s.name}',
+                    style: const TextStyle(fontSize: 20),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    height: 78,
+                    child: Form(
+                      key: formKey,
+                      child: TextFormField(
+                        initialValue: formatMoneyCompact(s.balance),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                          signed: true,
+                        ),
+                        inputFormatters: [MoneyInputFormatter(allowNegative: true)],
+                        validator: (text) => parseCents(text, allowNegative: true) == null
+                            ? 'Enter a valid balance'
+                            : null,
+                        onSaved: (text) => balance = parseCents(text, allowNegative: true)!,
+                        style: const TextStyle(fontSize: 18),
+                        autofocus: true,
+                        decoration: InputDecoration(
+                          labelText: 'New balance',
+                          prefixIcon: amountPrefixIcon(dlgCtx),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(dlgCtx),
+                        child: const Text('Cancel'),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        onPressed: () {
+                          final form = formKey.currentState;
+                          if (form == null || !form.validate()) return;
+                          form.save();
+                          Navigator.pop(dlgCtx, balance);
+                        },
+                        child: const Text('Save'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
-    if (ok != true) return;
-    await DatabaseHelper.instance.updateSourceBalance(
-      s.id!,
-      parseCents(ctrl.text) ?? s.balance,
-    );
+    if (newBalance == null || !mounted) return;
+    await DatabaseHelper.instance.updateSourceBalance(s.id!, newBalance);
+    if (!mounted) return;
     _load();
   }
 
@@ -2364,13 +2402,7 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
         ),
         actions: [
           const LearnButton(page: MainScreen.accounts),
-          IconButton(
-            icon: const SpinningIcon(
-              icon: Icons.settings_outlined,
-              size: 24,
-              period: Duration(seconds: 18),
-            ),
-            tooltip: 'Settings',
+          AppBarIconButton.settings(
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const SettingsScreen()),

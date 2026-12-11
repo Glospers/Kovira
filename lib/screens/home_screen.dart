@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import '../widgets/app_bar_icon_button.dart';
 import 'package:flutter/gestures.dart';
 import 'package:intl/intl.dart';
 import '../data/database_helper.dart';
 import '../models/category.dart';
+import '../models/due_group.dart';
 import '../models/income_source.dart';
 import '../models/ledger_entry.dart';
 import '../models/goal.dart';
@@ -12,6 +14,7 @@ import '../widgets/category_icon.dart';
 import '../theme/app_colors.dart';
 import 'add_entry_screen.dart';
 import 'category_detail_screen.dart';
+import 'due_history_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/live_icon.dart';
 import '../widgets/auto_scroll.dart';
@@ -54,14 +57,17 @@ class _HomeScreenState extends State<HomeScreen>
   List<Category> categories = [];
   List<LedgerEntry> entries = [];
   int totalMoney = 0, spentThisMonth = 0, incomeThisMonth = 0;
-  List<LedgerEntry> dueEntries = [];
+  List<DueMonthSummary> _dueSummaries = [];
+  int _duesRecordedThisMonth = 0;
+  int _duesPaidThisMonth = 0;
+  int _duesCarriedOver = 0;
   int totalDue = 0;
 
   List<Goal> goals = [];
   int budgetTotal = 0;
   int budgetSpent = 0;
   Map<int, int> _budgetLimits = {};
-  Map<int, int> _budgetSpentByCategory = {};
+  Map<int, int> _spentByCategory = {};
   bool _accountsExpanded = false;
   bool _goalsExpanded = false;
   bool _budgetExpanded = false;
@@ -152,17 +158,24 @@ class _HomeScreenState extends State<HomeScreen>
     totalMoney = await db.totalBalance();
     spentThisMonth = await db.spentThisMonth();
     incomeThisMonth = await db.incomeThisMonth();
-    dueEntries = await db.getDueEntries();
-    totalDue = await db.totalDueAmount();
+    final dues = await db.getDueMonthSummaries(DateTime.now());
+    _dueSummaries = dues
+        .where((summary) => summary.group.remainingDue > 0)
+        .toList();
+    _duesRecordedThisMonth = dues.fold(0, (total, due) => total + due.recorded);
+    _duesPaidThisMonth = dues.fold(0, (total, due) => total + due.paid);
+    _duesCarriedOver = _dueSummaries.fold(0, (total, due) => total + due.carriedOver);
+    totalDue = _dueSummaries.fold(0, (total, due) => total + due.group.remainingDue);
     goals = await db.getGoals();
     _budgetLimits = await db.getAllBudgets();
     final spentByCategory = <int, int>{};
     for (final e in entries) {
-      if (e.type != 'expense') continue;
+      final cleared = e.clearedExpenseAmount;
+      if (cleared <= 0) continue;
       spentByCategory[e.categoryId] =
-          (spentByCategory[e.categoryId] ?? 0) + e.amount;
+          (spentByCategory[e.categoryId] ?? 0) + cleared;
     }
-    _budgetSpentByCategory = spentByCategory;
+    _spentByCategory = spentByCategory;
     budgetTotal = _budgetLimits.values.fold<int>(0, (s, v) => s + v);
     budgetSpent = _budgetLimits.entries.fold<int>(0, (s, e) {
       return s + (spentByCategory[e.key] ?? 0);
@@ -258,13 +271,6 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   Widget build(BuildContext context) {
-    final expenseEntries = entries.where((e) => e.type == 'expense').toList();
-    final Map<int, int> categoryTotals = {};
-    for (final e in expenseEntries) {
-      categoryTotals[e.categoryId] =
-          (categoryTotals[e.categoryId] ?? 0) + e.amount;
-    }
-
     return Scaffold(
       resizeToAvoidBottomInset: false,
       appBar: AppBar(
@@ -296,13 +302,7 @@ class _HomeScreenState extends State<HomeScreen>
           const LearnButton(page: MainScreen.dashboard),
           TutorialTarget(
             id: TutorialTargetIds.dashSettingsGear,
-            child: IconButton(
-              icon: const SpinningIcon(
-                icon: Icons.settings_outlined,
-                size: 24,
-                period: Duration(seconds: 18),
-              ),
-              tooltip: 'Settings',
+            child: AppBarIconButton.settings(
               onPressed: () async {
                 await Navigator.push(
                   context,
@@ -324,7 +324,7 @@ class _HomeScreenState extends State<HomeScreen>
             child: _topSection(),
           ),
           const SizedBox(height: 16),
-          if (dueEntries.isNotEmpty) ...[
+          if (_dueSummaries.isNotEmpty || _duesRecordedThisMonth > 0 || _duesPaidThisMonth > 0) ...[
             TutorialTarget(
               id: TutorialTargetIds.dashDueSection,
               child: _dueSection(),
@@ -333,7 +333,7 @@ class _HomeScreenState extends State<HomeScreen>
           ],
           TutorialTarget(
             id: TutorialTargetIds.dashExpenseSection,
-            child: _expenseSection(categoryTotals),
+            child: _expenseSection(),
           ),
           const SizedBox(height: 8),
         ],
@@ -934,7 +934,7 @@ class _HomeScreenState extends State<HomeScreen>
                     itemBuilder: (_, i) {
                       final c = shownBudgeted[i];
                       final limit = _budgetLimits[c.id] ?? 0;
-                      final spent = _budgetSpentByCategory[c.id] ?? 0;
+                      final spent = _spentByCategory[c.id] ?? 0;
                       return _budgetSummaryRow(c, spent, limit, onCard);
                     },
                   ),
@@ -953,8 +953,8 @@ class _HomeScreenState extends State<HomeScreen>
     list.sort((a, b) {
       final bLimit = _budgetLimits[b.id] ?? 0;
       final aLimit = _budgetLimits[a.id] ?? 0;
-      final bSpent = _budgetSpentByCategory[b.id] ?? 0;
-      final aSpent = _budgetSpentByCategory[a.id] ?? 0;
+      final bSpent = _spentByCategory[b.id] ?? 0;
+      final aSpent = _spentByCategory[a.id] ?? 0;
       final bRatio = bLimit == 0 ? 0.0 : bSpent / bLimit;
       final aRatio = aLimit == 0 ? 0.0 : aSpent / aLimit;
       return bRatio.compareTo(aRatio);
@@ -1371,14 +1371,29 @@ class _HomeScreenState extends State<HomeScreen>
             ),
             const Spacer(),
             Text(
-              'Total: ${formatMoney(totalDue)}',
+              'Outstanding: ${formatMoney(totalDue)}',
               style: const TextStyle(fontSize: 14, color: Colors.orange),
             ),
           ],
         ),
         const SizedBox(height: 8),
-        ...dueEntries.map((e) {
-          final cat = categories.where((c) => c.id == e.categoryId).firstOrNull;
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              Text('Recorded this month: ${formatMoney(_duesRecordedThisMonth)}'),
+              if (_duesPaidThisMonth > 0)
+                Text('Paid this month: ${formatMoney(_duesPaidThisMonth)}'),
+              if (_duesCarriedOver > 0)
+                Text('Unpaid from earlier months: ${formatMoney(_duesCarriedOver)}'),
+            ],
+          ),
+        ),
+        ..._dueSummaries.map((summary) {
+          final e = summary.group;
+          final cat = categories.where((c) => c.id == e.key.categoryId).firstOrNull;
           return Card(
             color: isDark ? const Color(0xFF2A1A00) : Colors.orange.shade50,
             child: ListTile(
@@ -1392,13 +1407,16 @@ class _HomeScreenState extends State<HomeScreen>
               ),
               title: Text(e.name, style: const TextStyle(fontSize: 15)),
               subtitle: Text(
-                'Owed: ${formatMoney(e.remainingDue)}${e.paidAmount > 0 ? ' (paid ${formatMoney(e.paidAmount)})' : ''}',
+                'Owed: ${formatMoney(e.remainingDue)}${summary.paid > 0 ? '\nPaid this month: ${formatMoney(summary.paid)}' : ''}',
                 style: TextStyle(
                   fontSize: 12,
                   color: cs.onSurface.withValues(alpha: 0.6),
                 ),
               ),
-              onLongPress: () => _showDueActions(e),
+              onTap: () => _openDueHistory(e),
+              onLongPress: e.entries.length == 1
+                  ? () => _showDueActions(e.entries.single)
+                  : () => _openDueHistory(e),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1454,6 +1472,21 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  Future<void> _openDueHistory(DueGroup due) async {
+    final category = categories.where((c) => c.id == due.key.categoryId).firstOrNull;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DueHistoryScreen(
+          dueKey: due.key,
+          name: due.name,
+          categoryIcon: category?.icon ?? '📦',
+        ),
+      ),
+    );
+    if (mounted) _load();
+  }
+
   Future<void> _showDueActions(LedgerEntry due) async {
     if (!mounted) return;
     final action = await showModalBottomSheet<String>(
@@ -1493,231 +1526,193 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  Future<void> _showPayDialog(LedgerEntry due, {bool partial = false}) async {
-    if (sources.isEmpty) return;
-    if (!partial) {
-      IncomeSource? payFrom = sources.first;
-      final picked = await showDialog<IncomeSource?>(
-        context: context,
-        builder: (_) => StatefulBuilder(
-          builder: (ctx, setDlg) => AlertDialog(
-            title: Text(
-              'Clear "${due.name}"',
-              style: const TextStyle(fontSize: 20),
-            ),
-            content: SingleChildScrollView(
+  bool _paymentDialogInFlight = false;
+
+  Future<void> _showPayDialog(DueGroup due, {bool partial = false}) async {
+    if (sources.isEmpty || _paymentDialogInFlight) return;
+    _paymentDialogInFlight = true;
+    try {
+      final amount = partial
+          ? await _askForPartialAmount(due)
+          : due.remainingDue;
+      if (amount == null || !mounted || sources.isEmpty) return;
+
+      final db = DatabaseHelper.instance;
+      final preferredId = partial
+          ? await db.getPreferredDuePaymentSource(due)
+          : null;
+      if (!mounted || sources.isEmpty) return;
+
+      final account = await _pickDuePaymentAccount(
+        due: due,
+        amount: amount,
+        requireSelection: partial,
+        preferredId: preferredId,
+      );
+      if (!mounted || account == null) return;
+      await db.payDue(due.key, amount, account.id!);
+      if (mounted) await _load();
+    } finally {
+      _paymentDialogInFlight = false;
+    }
+  }
+
+  Future<int?> _askForPartialAmount(DueGroup due) {
+    final formKey = GlobalKey<FormState>();
+    var amount = 0;
+    return showDialog<int>(
+      context: context,
+      requestFocus: true,
+      builder: (ctx) {
+        void advance() {
+          final form = formKey.currentState;
+          if (form == null || !form.validate()) return;
+          form.save();
+          FocusScope.of(ctx).unfocus();
+          Navigator.pop(ctx, amount);
+        }
+
+        return AlertDialog(
+          title: const Text('Partial payment', style: TextStyle(fontSize: 20)),
+          content: SingleChildScrollView(
+            child: Form(
+              key: formKey,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Pay ${formatMoney(due.remainingDue)} from:',
-                    style: const TextStyle(fontSize: 14),
+                    'Remaining: ${formatMoney(due.remainingDue)}',
+                    style: const TextStyle(color: Colors.orange, fontSize: 16),
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    autofocus: true,
+                    textInputAction: TextInputAction.next,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: [MoneyInputFormatter()],
+                    style: const TextStyle(fontSize: 18),
+                    validator: (text) {
+                      final entered = parseCents(text);
+                      if (entered == null || entered <= 0) {
+                        return 'Enter an amount greater than zero';
+                      }
+                      if (entered > due.remainingDue) {
+                        return 'Enter ${formatMoney(due.remainingDue)} or less';
+                      }
+                      return null;
+                    },
+                    onSaved: (text) => amount = parseCents(text)!,
+                    onFieldSubmitted: (_) => advance(),
+                    decoration: InputDecoration(
+                      labelText: 'Amount to pay',
+                      prefixIcon: amountPrefixIcon(ctx),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: advance,
+              child: const Text('Choose account'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<IncomeSource?> _pickDuePaymentAccount({
+    required DueGroup due,
+    required int amount,
+    required bool requireSelection,
+    required int? preferredId,
+  }) {
+    final preferred = preferredId == null
+        ? null
+        : sources.where((source) => source.id == preferredId).firstOrNull;
+    final paymentSources = [
+      if (preferred != null) preferred,
+      ...sources.where((source) => source.id != preferred?.id),
+    ];
+    IncomeSource? selected = requireSelection ? null : paymentSources.first;
+    return showDialog<IncomeSource>(
+      context: context,
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setDialog) {
+          final colors = Theme.of(ctx).colorScheme;
+          return AlertDialog(
+            title: Text(
+              requireSelection ? 'Choose an account' : 'Clear "${due.name}"',
+              style: const TextStyle(fontSize: 20),
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    requireSelection
+                        ? 'Pay ${formatMoney(amount)} toward ${due.name}'
+                        : 'Pay ${formatMoney(amount)} from:',
                   ),
                   const SizedBox(height: 10),
-                  ...sources.map((s) {
-                    final sel = s.id == payFrom?.id;
-                    return GestureDetector(
-                      onTap: () => setDlg(() => payFrom = s),
-                      child: Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(12),
-                          color: sel
-                              ? Color(s.color).withValues(alpha: 0.2)
-                              : Theme.of(
-                                  ctx,
-                                ).colorScheme.surfaceContainerHighest,
-                          border: sel
-                              ? Border.all(color: Color(s.color), width: 2)
-                              : null,
-                        ),
-                        child: Row(
-                          children: [
-                            Text(s.icon, style: const TextStyle(fontSize: 22)),
-                            const SizedBox(width: 10),
-                            Text(s.name, style: const TextStyle(fontSize: 16)),
-                            const Spacer(),
-                            Text(
-                              formatMoney(s.balance),
-                              style: TextStyle(
-                                color: Theme.of(
-                                  ctx,
-                                ).colorScheme.onSurface.withValues(alpha: 0.5),
-                                fontSize: 14,
-                              ),
-                            ),
-                          ],
-                        ),
+                  for (final source in paymentSources)
+                    Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      color: source.id == selected?.id
+                          ? Color(source.color).withValues(alpha: 0.2)
+                          : colors.surfaceContainerHighest,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: source.id == selected?.id
+                            ? BorderSide(color: Color(source.color), width: 2)
+                            : BorderSide.none,
                       ),
-                    );
-                  }),
+                      child: ListTile(
+                        leading: Text(
+                          source.icon,
+                          style: const TextStyle(fontSize: 22),
+                        ),
+                        title: Text(source.name),
+                        subtitle: source.id == preferred?.id
+                            ? const Text('Usually used')
+                            : null,
+                        trailing: Text(formatMoney(source.balance)),
+                        selected: source.id == selected?.id,
+                        onTap: () => setDialog(() => selected = source),
+                      ),
+                    ),
                 ],
               ),
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.pop(ctx, null),
-                child: const Text('Cancel', style: TextStyle(fontSize: 16)),
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
               ),
               ElevatedButton(
-                onPressed: () => Navigator.pop(ctx, payFrom),
-                child: const Text('Clear', style: TextStyle(fontSize: 16)),
+                onPressed: selected == null
+                    ? null
+                    : () => Navigator.pop(ctx, selected),
+                child: Text(requireSelection ? 'Pay' : 'Clear'),
               ),
             ],
-          ),
-        ),
-      );
-      if (picked == null) return;
-      await DatabaseHelper.instance.payDue(
-        due.id!,
-        due.remainingDue,
-        picked.id!,
-      );
-      if (!mounted) return;
-      _load();
-      return;
-    }
-    IncomeSource? payFrom = sources.first;
-    final amountCtrl = TextEditingController(
-      text: formatMoneyCompact(due.remainingDue),
-    );
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: Text(
-            'Clear "${due.name}"',
-            style: const TextStyle(fontSize: 20),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Remaining: ${formatMoney(due.remainingDue)}',
-                  style: const TextStyle(color: Colors.orange, fontSize: 16),
-                ),
-                const SizedBox(height: 14),
-                const Text('Pay from', style: TextStyle(fontSize: 15)),
-                const SizedBox(height: 8),
-                ...sources.map((s) {
-                  final sel = s.id == payFrom?.id;
-                  return GestureDetector(
-                    onTap: () => setDlg(() => payFrom = s),
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        color: sel
-                            ? Color(s.color).withValues(alpha: 0.2)
-                            : Theme.of(ctx).colorScheme.surfaceContainerHighest,
-                        border: sel
-                            ? Border.all(color: Color(s.color), width: 2)
-                            : null,
-                      ),
-                      child: Row(
-                        children: [
-                          Text(s.icon, style: const TextStyle(fontSize: 22)),
-                          const SizedBox(width: 10),
-                          Text(s.name, style: const TextStyle(fontSize: 16)),
-                          const Spacer(),
-                          Text(
-                            formatMoney(s.balance),
-                            style: TextStyle(
-                              color: Theme.of(
-                                ctx,
-                              ).colorScheme.onSurface.withValues(alpha: 0.5),
-                              fontSize: 14,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: amountCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: [MoneyInputFormatter()],
-                  style: const TextStyle(fontSize: 18),
-                  decoration: InputDecoration(
-                    labelText: 'Amount to pay',
-                    labelStyle: const TextStyle(fontSize: 16),
-                    prefixIcon: amountPrefixIcon(ctx),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel', style: TextStyle(fontSize: 16)),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                final entered = parseCents(amountCtrl.text) ?? 0;
-                if (entered <= 0) {
-                  ScaffoldMessenger.of(ctx).showSnackBar(
-                    const SnackBar(
-                      content: Text('Enter an amount greater than zero.'),
-                    ),
-                  );
-                  return;
-                }
-                if (entered > due.remainingDue) {
-                  ScaffoldMessenger.of(ctx).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        'Cannot exceed remaining due (${formatMoney(due.remainingDue)}).',
-                      ),
-                    ),
-                  );
-                  return;
-                }
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('Pay', style: TextStyle(fontSize: 16)),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
-    if (ok != true) return;
-    if (payFrom == null) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Pick an income source to pay from.')),
-      );
-      return;
-    }
-    final payAmount = parseCents(amountCtrl.text) ?? 0;
-    if (payAmount <= 0) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Enter a payment amount greater than zero.'),
-        ),
-      );
-      return;
-    }
-    await DatabaseHelper.instance.payDue(
-      due.id!,
-      payAmount > due.remainingDue ? due.remainingDue : payAmount,
-      payFrom!.id!,
-    );
-    if (!mounted) return;
-    _load();
   }
 
   Widget _inOutHotbar() {
@@ -1800,12 +1795,17 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  Widget _expenseSection(Map<int, int> categoryTotals) {
+  Widget _expenseSection() {
     final monthName = DateFormat('MMMM').format(DateTime.now());
     final cs = Theme.of(context).colorScheme;
     final lastUsed = <int, DateTime>{};
+    final partialCategories = <int>{};
+    final openDues = _dueSummaries.map((summary) => summary.group.key).toSet();
     for (final e in entries) {
-      if (e.type != 'expense') continue;
+      if (e.clearedExpenseAmount <= 0) continue;
+      if (e.isDueExpense && openDues.contains(DueGroup.keyFor(e))) {
+        partialCategories.add(e.categoryId);
+      }
       final prev = lastUsed[e.categoryId];
       if (prev == null || e.date.isAfter(prev)) {
         lastUsed[e.categoryId] = e.date;
@@ -1823,16 +1823,20 @@ class _HomeScreenState extends State<HomeScreen>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Expenses — $monthName',
+          'Expenses for $monthName',
           style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 8),
         _inOutHotbar(),
         const SizedBox(height: 12),
         ...sortedCategories.map((c) {
-          final total = categoryTotals[c.id] ?? 0;
+          final total = _spentByCategory[c.id] ?? 0;
           if (total == 0) return const SizedBox.shrink();
+          final hasPartialPayment = partialCategories.contains(c.id);
           return Card(
+            color: hasPartialPayment
+                ? DueColors.partialFill(context)
+                : null,
             child: ListTile(
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 14,
@@ -1840,6 +1844,12 @@ class _HomeScreenState extends State<HomeScreen>
               ),
               leading: Text(c.icon, style: const TextStyle(fontSize: 26)),
               title: Text(c.name, style: const TextStyle(fontSize: 16)),
+              subtitle: hasPartialPayment
+                  ? Text(
+                      'Includes partial payments',
+                      style: TextStyle(color: DueColors.partialText(context)),
+                    )
+                  : null,
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1872,7 +1882,7 @@ class _HomeScreenState extends State<HomeScreen>
             ),
           );
         }),
-        if (categoryTotals.isEmpty)
+        if (_spentByCategory.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 16),
             child: Center(

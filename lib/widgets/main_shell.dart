@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../screens/home_screen.dart';
@@ -31,11 +32,18 @@ abstract class ShellPrimaryAction {
 Widget shellBottomBar(Widget dedicated, {required MainScreen current}) {
   return ValueListenableBuilder<BottomBarMode>(
     valueListenable: bottomBarModeNotifier,
-    builder: (_, mode, _) {
+    builder: (context, mode, _) {
       if (mode != BottomBarMode.dedicated) return const SizedBox.shrink();
+      final shell = MainShell.maybeOf(context);
       return TutorialTarget(
         id: TutorialTargetIds.dedActionButton,
-        child: dedicated,
+        child: GestureDetector(
+          onHorizontalDragStart: shell?._startBottomBarDrag,
+          onHorizontalDragUpdate: shell?._updateBottomBarDrag,
+          onHorizontalDragEnd: shell?._endBottomBarDrag,
+          onHorizontalDragCancel: shell?._cancelBottomBarDrag,
+          child: dedicated,
+        ),
       );
     },
   );
@@ -205,6 +213,7 @@ class MainShellState extends State<MainShell>
   bool _dashboardSwipeLocked = false;
   bool _pageSwipeGuardLocked = false;
   Timer? _pageSwipeGuardTimer;
+  Drag? _bottomBarDrag;
 
   late final AnimationController _jumpFade = AnimationController(
     vsync: this,
@@ -216,7 +225,7 @@ class MainShellState extends State<MainShell>
   final List<MainScreen> _history = <MainScreen>[];
   MainScreen _current = MainScreen.dashboard;
 
-  bool _suppressHistory = false;
+  bool _navigationInFlight = false;
 
   MainScreen? get backTarget => _history.isNotEmpty ? _history.last : null;
 
@@ -251,38 +260,66 @@ class MainShellState extends State<MainShell>
     MainScreen s, {
     bool animate = true,
     bool fade = false,
+  }) => _navigateTo(s, animate: animate, fade: fade);
+
+  Future<void> _navigateTo(
+    MainScreen s, {
+    bool animate = true,
+    bool fade = false,
+    bool goingBack = false,
   }) async {
-    if (s == _current) return;
+    if (s == _current || _navigationInFlight || !_pageCtrl.hasClients) return;
+    _navigationInFlight = true;
     final i = indexOf(s);
-    if (animate) {
-      await _pageCtrl.animateToPage(
-        i,
-        duration: const Duration(milliseconds: 320),
-        curve: Curves.easeOutCubic,
-      );
+    final distance = (i - indexOf(_current)).abs();
+    try {
+      if (animate) {
+        await _pageCtrl.animateToPage(
+          i,
+          duration: Duration(milliseconds: (210 + 45 * distance).clamp(255, 450)),
+          curve: Curves.easeInOutCubic,
+        );
+      } else if (fade) {
+        await _jumpFade.forward(from: 0).orCancel;
+        if (!mounted) return;
+        _pageCtrl.jumpToPage(i);
+        await _jumpFade.reverse().orCancel;
+      } else {
+        _pageCtrl.jumpToPage(i);
+      }
+
+      if (!mounted || !_pageCtrl.hasClients) return;
+      final position = _pageCtrl.page;
+      if (position != null && (position - i).abs() < 0.001) {
+        _commitPage(s, goingBack: goingBack);
+      }
+    } on TickerCanceled {
       return;
+    } finally {
+      _navigationInFlight = false;
     }
-    if (fade) {
-      await _jumpFade.forward(from: 0);
-      _pageCtrl.jumpToPage(i);
-      await _jumpFade.reverse();
-      return;
-    }
-    _pageCtrl.jumpToPage(i);
   }
 
   void back() {
-    if (_history.isEmpty) return;
-    final target = _history.removeLast();
-    _suppressHistory = true;
-    gotoPage(target);
+    final target = backTarget;
+    if (target != null) _navigateTo(target, goingBack: true);
   }
 
-  void _onPageChanged(int i) {
-    final next = _screenAt(i);
-    if (_suppressHistory) {
-      _suppressHistory = false;
-    } else if (next != _current) {
+  bool _onPageSettled(ScrollEndNotification notification) {
+    final metrics = notification.metrics;
+    if (_navigationInFlight || notification.depth != 0 || metrics is! PageMetrics) {
+      return false;
+    }
+    final page = metrics.page;
+    if (page != null) _commitPage(_screenAt(page.round()));
+    return false;
+  }
+
+  void _commitPage(MainScreen next, {bool goingBack = false}) {
+    if (next == _current) return;
+    if (goingBack) {
+      _history.removeLast();
+    } else {
       _history.add(_current);
     }
     setState(() => _current = next);
@@ -292,30 +329,7 @@ class MainShellState extends State<MainShell>
 
     _maybeFireTutorialFor(next);
 
-    State? s;
-    switch (i) {
-      case 0:
-        s = _recordsKey.currentState;
-        break;
-      case 1:
-        s = _budgetKey.currentState;
-        break;
-      case 2:
-        s = _accountsKey.currentState;
-        break;
-      case 3:
-        s = _dashboardKey.currentState;
-        break;
-      case 4:
-        s = _billsKey.currentState;
-        break;
-      case 5:
-        s = _categoriesKey.currentState;
-        break;
-      case 6:
-        s = _goalsKey.currentState;
-        break;
-    }
+    final s = _stateForPage(next);
     if (s is ShellRefreshable) (s as ShellRefreshable).refreshFromShell();
   }
 
@@ -361,6 +375,21 @@ class MainShellState extends State<MainShell>
 
   bool get _shellSwipeLocked =>
       _dashboardSwipeLocked || _pageSwipeGuardLocked;
+
+  void _startBottomBarDrag(DragStartDetails details) {
+    if (_navigationInFlight || _shellSwipeLocked || !_pageCtrl.hasClients) return;
+    _bottomBarDrag = _pageCtrl.position.drag(
+      details,
+      () => _bottomBarDrag = null,
+    );
+  }
+
+  void _updateBottomBarDrag(DragUpdateDetails details) =>
+      _bottomBarDrag?.update(details);
+
+  void _endBottomBarDrag(DragEndDetails details) => _bottomBarDrag?.end(details);
+
+  void _cancelBottomBarDrag() => _bottomBarDrag?.cancel();
 
   @override
   void initState() {
@@ -412,6 +441,7 @@ class MainShellState extends State<MainShell>
   }
 
   void fireCurrentPagePrimaryAction() {
+    if (_navigationInFlight) return;
     final s = _stateForPage(_current);
     if (s is ShellPrimaryAction) {
       (s as ShellPrimaryAction).firePrimaryAction();
@@ -437,6 +467,8 @@ class MainShellState extends State<MainShell>
     if (MainShell._activeState == this) MainShell._activeState = null;
     TutorialService.instance.isActive.removeListener(_onTutorialActiveChanged);
     _pageSwipeGuardTimer?.cancel();
+    _cancelBottomBarDrag();
+    _pageCtrl.dispose();
     _jumpFade.dispose();
     super.dispose();
   }
@@ -476,13 +508,13 @@ class MainShellState extends State<MainShell>
   }
 
   void _handleSystemPop() {
-    if (_tutorialActive) return;
+    if (_tutorialActive || _navigationInFlight) return;
+    if (_history.isNotEmpty) {
+      back();
+      return;
+    }
     if (_current != MainScreen.dashboard) {
-      if (_history.isNotEmpty) {
-        back();
-      } else {
-        gotoPage(MainScreen.dashboard, animate: false, fade: true);
-      }
+      _navigateTo(MainScreen.dashboard, animate: false, fade: true);
       return;
     }
     final now = DateTime.now();
@@ -539,21 +571,23 @@ class MainShellState extends State<MainShell>
   Widget build(BuildContext context) {
     final body = Stack(
       children: [
-        PageView(
-          controller: _pageCtrl,
-          onPageChanged: _onPageChanged,
-          physics: _shellSwipeLocked
-              ? const NeverScrollableScrollPhysics()
-              : const _ShellPageScrollPhysics(),
-          children: [
-            RecordsScreen(key: _recordsKey),
-            BudgetScreen(key: _budgetKey),
-            IncomeSourcesScreen(key: _accountsKey),
-            HomeScreen(key: _dashboardKey),
-            BillsScreen(key: _billsKey),
-            CategoryEditorScreen(key: _categoriesKey),
-            GoalsScreen(key: _goalsKey),
-          ],
+        NotificationListener<ScrollEndNotification>(
+          onNotification: _onPageSettled,
+          child: PageView(
+            controller: _pageCtrl,
+            physics: _shellSwipeLocked && _bottomBarDrag == null
+                ? const NeverScrollableScrollPhysics()
+                : const _ShellPageScrollPhysics(),
+            children: [
+              RecordsScreen(key: _recordsKey),
+              BudgetScreen(key: _budgetKey),
+              IncomeSourcesScreen(key: _accountsKey),
+              HomeScreen(key: _dashboardKey),
+              BillsScreen(key: _billsKey),
+              CategoryEditorScreen(key: _categoriesKey),
+              GoalsScreen(key: _goalsKey),
+            ],
+          ),
         ),
         IgnorePointer(
           child: AnimatedBuilder(
@@ -578,19 +612,30 @@ class MainShellState extends State<MainShell>
       child: ValueListenableBuilder<BottomBarMode>(
         valueListenable: bottomBarModeNotifier,
         builder: (_, mode, _) {
+          final safeBottom = MediaQuery.paddingOf(context).bottom;
+          final showTabs = mode == BottomBarMode.tabs;
           final scaffold = Scaffold(
             backgroundColor: Colors.transparent,
             resizeToAvoidBottomInset: false,
             body: body,
-            bottomNavigationBar: mode == BottomBarMode.tabs
-                ? MainTabBar(current: _current)
+            bottomNavigationBar: showTabs
+                ? ColoredBox(
+                    color: Theme.of(context).colorScheme.surface,
+                    child: SizedBox(height: MainTabBar.barHeight + safeBottom),
+                  )
                 : null,
           );
-          final safeBottom = MediaQuery.paddingOf(context).bottom;
           return Stack(
             children: [
               scaffold,
-              if (mode == BottomBarMode.dedicated)
+              if (showTabs)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: MainTabBar(current: _current, pageController: _pageCtrl),
+                )
+              else
                 Positioned(
                   left: 0,
                   right: 0,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../data/settings_service.dart';
+import '../widgets/app_bar_icon_button.dart';
 import '../widgets/live_icon.dart';
 import '../widgets/main_menu_sheet.dart';
 import '../widgets/main_shell.dart';
@@ -219,7 +220,7 @@ class _LearnButtonState extends State<LearnButton> {
     if (LearnService.instance.isPageUsed(widget.page, mode)) {
       return const SizedBox.shrink();
     }
-    return IconButton(
+    return AppBarIconButton(
       icon: const PulsingGlowIcon(
         icon: Icons.school_outlined,
         size: 24,

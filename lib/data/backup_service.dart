@@ -37,9 +37,8 @@ class BackupService {
 
   Future<Map<String, dynamic>> _buildBackupJson() async {
     final db = DatabaseHelper.instance;
-    final sources = await db.getAllSources();
+    final ledger = await db.getLedgerBackupData();
     final cats = await db.getCategories();
-    final entries = await db.getAllEntries();
     final bills = await db.getBillTemplates();
     final incomeTemplates = await db.getIncomeTemplates();
     final transferTemplates = await db.getTransferTemplates();
@@ -50,9 +49,8 @@ class BackupService {
     return {
       'version': 2,
       'exportedAt': DateTime.now().toIso8601String(),
-      'sources': sources.map((s) => s.toMap()).toList(),
+      ...ledger,
       'categories': cats.map((c) => c.toMap()).toList(),
-      'entries': entries.map((e) => e.toMap()).toList(),
       'bills': bills.map((b) => b.toMap()).toList(),
       'incomeTemplates': incomeTemplates.map((t) => t.toMap()).toList(),
       'transferTemplates': transferTemplates.map((t) => t.toMap()).toList(),

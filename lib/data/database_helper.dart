@@ -3,6 +3,7 @@ import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/category.dart';
+import '../models/due_group.dart';
 import '../models/income_source.dart';
 import '../models/ledger_entry.dart';
 import '../models/bill_template.dart';
@@ -13,6 +14,7 @@ import 'notification_service.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._internal();
+  static const _schemaVersion = 19;
   static Database? _db;
 
   DatabaseHelper._internal();
@@ -32,7 +34,7 @@ class DatabaseHelper {
         final preOpen = await openReadOnlyDatabase(path);
         final storedVersion = await preOpen.getVersion();
         await preOpen.close();
-        if (storedVersion < 18 && storedVersion > 0) {
+        if (storedVersion < _schemaVersion && storedVersion > 0) {
           final docs = await getApplicationDocumentsDirectory();
           final stamp = DateTime.now()
               .toIso8601String()
@@ -50,7 +52,7 @@ class DatabaseHelper {
 
     return openDatabase(
       path,
-      version: 18,
+      version: _schemaVersion,
       onCreate: (db, version) async {
         await db.execute('''CREATE TABLE categories (
           id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL, useCount INTEGER NOT NULL DEFAULT 0, color INTEGER
@@ -71,6 +73,7 @@ class DatabaseHelper {
           paidAmount INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL, date TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'paid',
           linkedDueId INTEGER, billTemplateId INTEGER, linkedTransferId INTEGER
         )''');
+        await _createDuePayments(db);
         await db.execute('''CREATE TABLE category_suggestions (
           id INTEGER PRIMARY KEY AUTOINCREMENT, categoryId INTEGER NOT NULL, text TEXT NOT NULL,
           useCount INTEGER NOT NULL, lastUsedAt TEXT NOT NULL
@@ -415,8 +418,23 @@ class DatabaseHelper {
             );
           } catch (_) {}
         }
+        if (oldVersion < 19) {
+          await _createDuePayments(db);
+        }
       },
     );
+  }
+
+  Future<void> _createDuePayments(Database db) async {
+    await db.execute('''CREATE TABLE due_payments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      dueId INTEGER NOT NULL,
+      sourceId INTEGER NOT NULL,
+      amount INTEGER NOT NULL CHECK(amount > 0),
+      date TEXT NOT NULL
+    )''');
+    await db.execute('CREATE INDEX due_payments_due ON due_payments(dueId)');
+    await db.execute('CREATE INDEX due_payments_source ON due_payments(sourceId)');
   }
 
   Future<Category> getOrCreateTransferFeesCategory() async {
@@ -790,8 +808,9 @@ class DatabaseHelper {
     final db = await database;
     final used = Sqflite.firstIntValue(
       await db.rawQuery(
-        'SELECT COUNT(*) FROM ledger_entries WHERE sourceId = ? OR toSourceId = ?',
-        [id, id],
+        'SELECT (SELECT COUNT(*) FROM ledger_entries WHERE sourceId = ? OR toSourceId = ?) '
+        '+ (SELECT COUNT(*) FROM due_payments WHERE sourceId = ?)',
+        [id, id, id],
       ),
     );
     final activeCount = Sqflite.firstIntValue(
@@ -874,6 +893,16 @@ class DatabaseHelper {
     )).map((e) => LedgerEntry.fromMap(e)).toList();
   }
 
+  Future<List<LedgerEntry>> getBillPayments(DateTime start, DateTime end) async {
+    final db = await database;
+    return (await db.query(
+      'ledger_entries',
+      where: "type = 'expense' AND status = 'paid' AND billTemplateId IS NOT NULL "
+          'AND date >= ? AND date < ?',
+      whereArgs: [start.toIso8601String(), end.toIso8601String()],
+    )).map(LedgerEntry.fromMap).toList();
+  }
+
   Future<List<LedgerEntry>> getEntriesForCategory(
     int categoryId,
     DateTime month,
@@ -947,29 +976,62 @@ class DatabaseHelper {
     return id;
   }
 
-  Future<void> payDue(int entryId, int paymentAmount, int sourceId) async {
+  Future<void> payDue(DueKey due, int paymentAmount, int sourceId) async {
+    if (paymentAmount <= 0) return;
     final db = await database;
-    final rows = await db.query(
-      'ledger_entries',
-      where: 'id = ?',
-      whereArgs: [entryId],
-      limit: 1,
+    await db.transaction((txn) async {
+      final entries = await _getDueEntries(txn, categoryId: due.categoryId);
+      final group = DueGroup(
+        entries.where((entry) => DueGroup.keyFor(entry) == due).toList(),
+      );
+      final allocations = group.allocatePayment(paymentAmount).toList();
+      final cleared = allocations.fold(0, (total, part) => total + part.amount);
+      if (cleared == 0) return;
+      final updatedSources = await txn.rawUpdate(
+        'UPDATE income_sources SET balance = balance - ? WHERE id = ? AND archived = 0',
+        [cleared, sourceId],
+      );
+      if (updatedSources == 0) return;
+      final date = DateTime.now().toIso8601String();
+      for (final (entry: entry, amount: portion) in allocations) {
+        final newPaid = entry.paidAmount + portion;
+        await txn.insert('due_payments', {
+          'dueId': entry.id,
+          'sourceId': sourceId,
+          'amount': portion,
+          'date': date,
+        });
+        await txn.update(
+          'ledger_entries',
+          {
+            'paidAmount': newPaid,
+            if (entry.paidAmount == 0) 'sourceId': sourceId,
+            'status': newPaid == entry.amount ? 'paid' : 'due',
+          },
+          where: 'id = ?',
+          whereArgs: [entry.id],
+        );
+      }
+    });
+  }
+
+  Future<bool> updateDueWithPayments(LedgerEntry entry) async {
+    final db = await database;
+    final updated = await db.rawUpdate(
+      "UPDATE ledger_entries SET categoryId = ?, amount = ?, name = ?, date = ?, "
+      "status = CASE WHEN paidAmount = ? THEN 'paid' ELSE 'due' END "
+      "WHERE id = ? AND type = 'expense' AND paidAmount > 0 AND paidAmount <= ?",
+      [
+        entry.categoryId,
+        entry.amount,
+        entry.name,
+        entry.date.toIso8601String(),
+        entry.amount,
+        entry.id,
+        entry.amount,
+      ],
     );
-    if (rows.isEmpty) return;
-    final entry = LedgerEntry.fromMap(rows.first);
-    if (entry.status != 'due') return;
-    final newPaid = entry.paidAmount + paymentAmount;
-    await db.update(
-      'ledger_entries',
-      {
-        'paidAmount': newPaid,
-        'sourceId': sourceId,
-        'status': newPaid >= entry.amount ? 'paid' : 'due',
-      },
-      where: 'id = ?',
-      whereArgs: [entryId],
-    );
-    await _adjustBalance(db, sourceId, -paymentAmount);
+    return updated > 0;
   }
 
   Future<void> updateIncomeEntry(
@@ -1012,6 +1074,10 @@ class DatabaseHelper {
 
   Future<void> deleteEntry(int id) async {
     final db = await database;
+    await db.transaction((txn) => _deleteEntry(txn, id));
+  }
+
+  Future<void> _deleteEntry(DatabaseExecutor db, int id) async {
     final rows = await db.query(
       'ledger_entries',
       where: 'id = ?',
@@ -1020,10 +1086,23 @@ class DatabaseHelper {
     );
     if (rows.isEmpty) return;
     final e = LedgerEntry.fromMap(rows.first);
-    if (e.type == 'expense' && e.status == 'paid') {
+    if (e.isDueExpense && e.paidAmount > 0) {
+      final payments = (await db.query(
+        'due_payments',
+        where: 'dueId = ?',
+        whereArgs: [id],
+      )).map(DuePayment.fromMap);
+      var earlierAmount = e.paidAmount;
+      for (final payment in payments) {
+        await _adjustBalance(db, payment.sourceId, payment.amount);
+        earlierAmount -= payment.amount;
+      }
+      if (earlierAmount > 0) {
+        await _adjustBalance(db, e.sourceId, earlierAmount);
+      }
+      await db.delete('due_payments', where: 'dueId = ?', whereArgs: [id]);
+    } else if (e.type == 'expense' && e.status == 'paid') {
       await _adjustBalance(db, e.sourceId, e.amount);
-    } else if (e.type == 'expense' && e.status == 'due' && e.paidAmount > 0) {
-      await _adjustBalance(db, e.sourceId, e.paidAmount);
     } else if (e.type == 'income') {
       await _adjustBalance(db, e.sourceId, -e.amount);
     } else if (e.type == 'transfer') {
@@ -1037,7 +1116,7 @@ class DatabaseHelper {
         whereArgs: [id],
       );
       for (final row in linked) {
-        await deleteEntry(row['id'] as int);
+        await _deleteEntry(db, row['id'] as int);
       }
     }
     await db.delete('ledger_entries', where: 'id = ?', whereArgs: [id]);
@@ -1054,6 +1133,7 @@ class DatabaseHelper {
     final sources = coerce(data['sources']);
     final categories = coerce(data['categories']);
     final entries = coerce(data['entries']);
+    final duePayments = coerce(data['duePayments']);
     final bills = coerce(data['bills']);
     final incomeTemplates = coerce(data['incomeTemplates']);
     final transferTemplates = coerce(data['transferTemplates']);
@@ -1063,6 +1143,7 @@ class DatabaseHelper {
     final goals = coerce(data['goals']);
 
     await db.transaction((txn) async {
+      await txn.delete('due_payments');
       await txn.delete('ledger_entries');
       await txn.delete('income_templates');
       await txn.delete('transfer_templates');
@@ -1092,6 +1173,7 @@ class DatabaseHelper {
       await insertAll('categories', categories);
       await insertAll('income_sources', sources);
       await insertAll('ledger_entries', entries);
+      await insertAll('due_payments', duePayments);
       await insertAll('bill_templates', bills);
       await insertAll('income_templates', incomeTemplates);
       await insertAll('transfer_templates', transferTemplates);
@@ -1099,6 +1181,17 @@ class DatabaseHelper {
       await insertAll('category_budgets', budgets);
       await insertAll('category_budget_months', budgetMonths);
       await insertAll('goals', goals);
+    });
+  }
+
+  Future<Map<String, Object>> getLedgerBackupData() async {
+    final db = await database;
+    return db.transaction((txn) async {
+      return {
+        'sources': await txn.query('income_sources'),
+        'entries': await txn.query('ledger_entries', orderBy: 'date ASC'),
+        'duePayments': await txn.query('due_payments', orderBy: 'id ASC'),
+      };
     });
   }
 
@@ -1123,19 +1216,10 @@ class DatabaseHelper {
     )).map((e) => Map<String, dynamic>.from(e)).toList();
   }
 
-  Future<void> _adjustBalance(Database db, int sourceId, int delta) async {
-    final source = await db.query(
-      'income_sources',
-      where: 'id = ?',
-      whereArgs: [sourceId],
-      limit: 1,
-    );
-    if (source.isEmpty) return;
-    await db.update(
-      'income_sources',
-      {'balance': (source.first['balance'] as int) + delta},
-      where: 'id = ?',
-      whereArgs: [sourceId],
+  Future<void> _adjustBalance(DatabaseExecutor db, int sourceId, int delta) async {
+    await db.rawUpdate(
+      'UPDATE income_sources SET balance = balance + ? WHERE id = ?',
+      [delta, sourceId],
     );
   }
 
@@ -1143,7 +1227,8 @@ class DatabaseHelper {
     final db = await database;
     final now = DateTime.now();
     final res = await db.rawQuery(
-      "SELECT SUM(amount) as total FROM ledger_entries WHERE type = 'expense' AND status = 'paid' AND date >= ? AND date < ?",
+      "SELECT SUM(CASE WHEN status = 'due' THEN paidAmount ELSE amount END) "
+      "as total FROM ledger_entries WHERE type = 'expense' AND date >= ? AND date < ?",
       [
         DateTime(now.year, now.month, 1).toIso8601String(),
         DateTime(now.year, now.month + 1, 1).toIso8601String(),
@@ -1165,21 +1250,105 @@ class DatabaseHelper {
     return (res.first['total'] as int?) ?? 0;
   }
 
-  Future<List<LedgerEntry>> getDueEntries() async {
-    final db = await database;
+  Future<List<LedgerEntry>> _getDueEntries(
+    DatabaseExecutor db, {
+    int? categoryId,
+  }) async {
     return (await db.query(
       'ledger_entries',
-      where: "status = 'due'",
-      orderBy: 'date ASC',
+      where: "type = 'expense' AND (status = 'due' OR paidAmount > 0)"
+          '${categoryId == null ? '' : ' AND categoryId = ?'}',
+      whereArgs: categoryId == null ? null : [categoryId],
+      orderBy: 'date ASC, id ASC',
     )).map((e) => LedgerEntry.fromMap(e)).toList();
   }
 
-  Future<int> totalDueAmount() async {
+  Future<List<DueGroup>> getDueGroups({int? categoryId}) async {
     final db = await database;
-    final res = await db.rawQuery(
-      "SELECT SUM(amount - paidAmount) as total FROM ledger_entries WHERE status = 'due'",
+    return DueGroup.fromEntries(
+      await _getDueEntries(db, categoryId: categoryId),
     );
-    return (res.first['total'] as int?) ?? 0;
+  }
+
+  Future<int?> getPreferredDuePaymentSource(DueGroup due) async {
+    final db = await database;
+    final dueIds = due.entries.map((entry) => entry.id).toSet();
+    final payments = await db.rawQuery(
+      'SELECT p.dueId, p.sourceId, p.date FROM due_payments p '
+      'JOIN ledger_entries e ON e.id = p.dueId '
+      'JOIN income_sources s ON s.id = p.sourceId '
+      'WHERE e.categoryId = ? AND s.archived = 0 ORDER BY p.date DESC, p.id DESC',
+      [due.key.categoryId],
+    );
+    final uses = <int, Set<String>>{};
+    for (final payment in payments) {
+      if (!dueIds.contains(payment['dueId'])) continue;
+      final sourceId = payment['sourceId'] as int;
+      uses.putIfAbsent(sourceId, () => {}).add(payment['date'] as String);
+    }
+    if (uses.isNotEmpty) {
+      return uses.entries.reduce((mostUsed, next) {
+        return next.value.length > mostUsed.value.length ? next : mostUsed;
+      }).key;
+    }
+
+    final fallback = await db.rawQuery(
+      'SELECT p.sourceId FROM due_payments p '
+      'JOIN income_sources s ON s.id = p.sourceId WHERE s.archived = 0 '
+      'GROUP BY p.sourceId ORDER BY COUNT(DISTINCT p.date) DESC, '
+      'MAX(p.date) DESC, MAX(p.id) DESC LIMIT 1',
+    );
+    return fallback.isEmpty ? null : fallback.first['sourceId'] as int;
+  }
+
+  Future<List<DueMonthSummary>> getDueMonthSummaries(DateTime month) async {
+    final start = DateTime(month.year, month.month);
+    final end = DateTime(month.year, month.month + 1);
+    final db = await database;
+    return db.transaction((txn) async {
+      final groups = DueGroup.fromEntries(await _getDueEntries(txn));
+      final paid = await txn.rawQuery(
+        'SELECT dueId, SUM(amount) AS paid FROM due_payments '
+        'WHERE date >= ? AND date < ? GROUP BY dueId',
+        [start.toIso8601String(), end.toIso8601String()],
+      );
+      final paidByEntry = {
+        for (final row in paid) row['dueId'] as int: row['paid'] as int,
+      };
+      return groups.map((group) {
+        return DueMonthSummary.forPeriod(
+          group,
+          start: start,
+          end: end,
+          paidByEntry: paidByEntry,
+        );
+      }).toList();
+    });
+  }
+
+  Future<({DueGroup group, List<DuePayment> payments})?> getDueHistory(
+    DueKey key,
+  ) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final entries = (await _getDueEntries(txn, categoryId: key.categoryId))
+          .where((entry) => DueGroup.keyFor(entry) == key)
+          .toList();
+      if (entries.isEmpty) return null;
+      final ids = entries.map((entry) => entry.id).toSet();
+      final payments = await txn.rawQuery(
+        'SELECT p.* FROM due_payments p INNER JOIN ledger_entries e ON e.id = p.dueId '
+        'WHERE e.categoryId = ? ORDER BY p.date ASC, p.id ASC',
+        [key.categoryId],
+      );
+      return (
+        group: DueGroup(entries),
+        payments: payments
+            .map(DuePayment.fromMap)
+            .where((payment) => ids.contains(payment.dueId))
+            .toList(),
+      );
+    });
   }
 
   Future<List<String>> getSuggestions(int categoryId) async {
@@ -1357,7 +1526,10 @@ class DatabaseHelper {
     try {
       await NotificationService.instance.cancelAll();
     } catch (_) {}
-    await db.delete('ledger_entries');
+    await db.transaction((txn) async {
+      await txn.delete('due_payments');
+      await txn.delete('ledger_entries');
+    });
     await db.delete('income_templates');
     try {
       await db.delete('transfer_templates');

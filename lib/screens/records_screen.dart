@@ -1,24 +1,28 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../widgets/app_bar_icon_button.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/database_helper.dart';
 import '../tutorial/learn_button.dart';
 import '../tutorial/tutorial_nav_observer.dart';
 import '../models/category.dart';
+import '../models/due_group.dart';
 import '../models/income_source.dart';
 import '../models/ledger_entry.dart';
+import '../models/record_sort.dart';
 import '../widgets/category_icon.dart';
 import '../utils/currency_symbol.dart';
 import '../utils/money_input.dart';
 import 'add_entry_screen.dart';
+import 'due_history_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/live_icon.dart';
 import '../widgets/big_action_button.dart';
 import '../widgets/main_menu_sheet.dart';
 import '../widgets/main_shell.dart';
 
-enum RecordSort { dateDesc, dateAsc, amountDesc, amountAsc }
+export '../models/record_sort.dart' show RecordSort;
 
 enum RecordTypeFilter { all, expense, income, transfer }
 
@@ -1123,13 +1127,7 @@ class _RecordsScreenState extends State<RecordsScreen>
         ),
         actions: [
           const LearnButton(page: MainScreen.records),
-          IconButton(
-            icon: const SpinningIcon(
-              icon: Icons.settings_outlined,
-              size: 24,
-              period: Duration(seconds: 18),
-            ),
-            tooltip: 'Settings',
+          AppBarIconButton.settings(
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const SettingsScreen()),
@@ -2113,9 +2111,24 @@ class _RecordsScreenState extends State<RecordsScreen>
             fontSize: 17,
           ),
         ),
+        onTap: e.isDueExpense ? () => _openDueHistory(e) : null,
         onLongPress: () => _showEntryActions(e),
       ),
     );
+  }
+
+  Future<void> _openDueHistory(LedgerEntry entry) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DueHistoryScreen(
+          dueKey: DueGroup.keyFor(entry),
+          name: entry.name,
+          categoryIcon: _catOf(entry.categoryId)?.icon ?? '📦',
+        ),
+      ),
+    );
+    if (mounted) _load();
   }
 
   void _showEntryActions(LedgerEntry e) {

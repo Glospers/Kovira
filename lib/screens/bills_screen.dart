@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/app_bar_icon_button.dart';
 import '../app.dart';
 import '../data/database_helper.dart';
 import '../tutorial/learn_button.dart';
@@ -75,7 +76,7 @@ class _BillsScreenState extends State<BillsScreen>
   List<BillTemplate> bills = [];
   List<Category> categories = [];
   List<IncomeSource> sources = [];
-  Map<int, int> _billPaymentsThisMonth = {};
+  Map<int, int> _billPaymentCounts = {};
   final FocusNode _amountFocus = FocusNode();
 
   @override
@@ -86,33 +87,44 @@ class _BillsScreenState extends State<BillsScreen>
 
   Future<void> _load() async {
     final db = DatabaseHelper.instance;
-    bills = await db.getBillTemplates();
-    categories = await db.getCategories();
-    sources = await db.getActiveSources();
-    final monthEntries = await db.getEntriesForMonth(DateTime.now());
+    final loadedBills = await db.getBillTemplates();
+    final loadedCategories = await db.getCategories();
+    final loadedSources = await db.getActiveSources();
     final now = DateTime.now();
-    final weekStart = DateTime(
-      now.year,
-      now.month,
-      now.day,
-    ).subtract(Duration(days: now.weekday - 1));
+    final monthStart = DateTime(now.year, now.month);
+    final monthEnd = DateTime(now.year, now.month + 1);
+    final monday = now.day - now.weekday + DateTime.monday;
+    final weekStart = DateTime(now.year, now.month, monday);
+    final weekEnd = DateTime(now.year, now.month, monday + 7);
+    final payments = await db.getBillPayments(
+      weekStart.isBefore(monthStart) ? weekStart : monthStart,
+      weekEnd.isAfter(monthEnd) ? weekEnd : monthEnd,
+    );
+    final billsById = {for (final bill in loadedBills) bill.id: bill};
     final counts = <int, int>{};
-    for (final e in monthEntries) {
-      if (e.type != 'expense') continue;
-      final id = e.billTemplateId;
-      if (id == null) continue;
-      final bill = bills.where((b) => b.id == id).firstOrNull;
-      if (bill == null) continue;
-      final inPeriod = switch (bill.cadence) {
-        BillCadence.weekly => !e.date.isBefore(weekStart),
-        BillCadence.monthly => true,
-        BillCadence.onDemand => true,
-      };
-      if (!inPeriod) continue;
+    for (final payment in payments) {
+      final id = payment.billTemplateId;
+      final bill = billsById[id];
+      if (id == null || bill == null) {
+        continue;
+      }
+      final weekly = bill.cadence == BillCadence.weekly;
+      final start = weekly ? weekStart : monthStart;
+      final end = weekly ? weekEnd : monthEnd;
+      if (payment.date.isBefore(start) || !payment.date.isBefore(end)) {
+        continue;
+      }
       counts[id] = (counts[id] ?? 0) + 1;
     }
-    _billPaymentsThisMonth = counts;
-    setState(() {});
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      bills = loadedBills;
+      categories = loadedCategories;
+      sources = loadedSources;
+      _billPaymentCounts = counts;
+    });
   }
 
   Category? _catOf(int id) => categories.where((c) => c.id == id).firstOrNull;
@@ -1090,13 +1102,7 @@ class _BillsScreenState extends State<BillsScreen>
         ),
         actions: [
           const LearnButton(page: MainScreen.bills),
-          IconButton(
-            icon: const SpinningIcon(
-              icon: Icons.settings_outlined,
-              size: 24,
-              period: Duration(seconds: 18),
-            ),
-            tooltip: 'Settings',
+          AppBarIconButton.settings(
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const SettingsScreen()),
@@ -1144,7 +1150,7 @@ class _BillsScreenState extends State<BillsScreen>
                 ...bills.asMap().entries.map((entry) {
                   final b = entry.value;
                   final cat = _catOf(b.categoryId);
-                  final paidCount = _billPaymentsThisMonth[b.id] ?? 0;
+                  final paidCount = _billPaymentCounts[b.id] ?? 0;
                   final isDark =
                       Theme.of(context).brightness == Brightness.dark;
                   final paidBg = isDark

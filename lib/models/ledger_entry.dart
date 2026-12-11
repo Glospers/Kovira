@@ -31,6 +31,13 @@ class LedgerEntry {
 
   int get remainingDue => amount - paidAmount;
 
+  bool get isDueExpense => type == 'expense' && (status == 'due' || paidAmount > 0);
+
+  int get clearedExpenseAmount {
+    if (type != 'expense') return 0;
+    return status == 'due' ? paidAmount : amount;
+  }
+
   Map<String, dynamic> toMap() {
     return {
       'id': id,

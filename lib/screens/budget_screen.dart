@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../widgets/app_bar_icon_button.dart';
 import '../data/database_helper.dart';
 import '../tutorial/learn_button.dart';
 import '../models/category.dart';
@@ -50,8 +51,9 @@ class _BudgetScreenState extends State<BudgetScreen>
     final entries = await db.getEntriesForMonth(DateTime.now());
     final spent = <int, int>{};
     for (final e in entries) {
-      if (e.type != 'expense') continue;
-      spent[e.categoryId] = (spent[e.categoryId] ?? 0) + e.amount;
+      final cleared = e.clearedExpenseAmount;
+      if (cleared <= 0) continue;
+      spent[e.categoryId] = (spent[e.categoryId] ?? 0) + cleared;
     }
     if (!mounted) return;
     setState(() {
@@ -318,13 +320,7 @@ class _BudgetScreenState extends State<BudgetScreen>
         ),
         actions: [
           const LearnButton(page: MainScreen.budget),
-          IconButton(
-            icon: const SpinningIcon(
-              icon: Icons.settings_outlined,
-              size: 24,
-              period: Duration(seconds: 18),
-            ),
-            tooltip: 'Settings',
+          AppBarIconButton.settings(
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const SettingsScreen()),
