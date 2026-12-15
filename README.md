@@ -16,7 +16,7 @@ Most finance apps assume you have one bank account that syncs automatically,
 and that every unit of money you spend leaves a digital trail behind it.
 That's not how money works for most of the world.
 
-Kovira is built for the mixed economy — where some money is cash, some is in
+Kovira is built for the mixed economy - where some money is cash, some is in
 a mobile wallet, some is a bank balance, and a surprising amount of it is an
 IOU between you and someone you know. All of it real, none of it fitting
 neatly into what existing apps expect.
@@ -32,7 +32,7 @@ neatly into what existing apps expect.
   pretending an entry is settled just so the app accepts it.
 
 - **One-tap income buttons.** Salary, rent collected, freelance payment,
-  family transfer — assign each to a button. Tap once, money's in. Optional
+  family transfer - assign each to a button. Tap once, money's in. Optional
   monthly reminder so you don't forget the days they normally arrive.
 
 - **Bills that know the difference.** Fixed bills record instantly. Variable
@@ -41,7 +41,7 @@ neatly into what existing apps expect.
 
 - **Goals tied to real money.** Set a savings goal, contribute from any
   account, watch the balance drop and the goal fill up. Withdraw to any
-  account when you spend it. Not a wishlist counter — actual money movement.
+  account when you spend it. Not a wishlist counter - actual money movement.
 
 - **Monthly budgets with month-by-month overrides.** Set a default cap per
   category. Override a single month when something special happens, without
@@ -58,9 +58,9 @@ neatly into what existing apps expect.
 
 Backups are optional and go to one of two places:
 
-- **File** — saves an encrypted file to your Downloads folder. Share it
+- **File** - saves an encrypted file to your Downloads folder. Share it
   through any messenger or keep it wherever you trust.
-- **Google Drive** — encrypted copy stored in your own Drive. Restore
+- **Google Drive** - encrypted copy stored in your own Drive. Restore
   anywhere you sign in with the same Google account.
 
 Encryption is AES-256-CBC with a key derived from a password you set
@@ -89,28 +89,28 @@ Coming soon.
 
 ## Install
 
-**Google Play** — https://play.google.com/store/apps/details?id=com.glosper.kovira&pcampaignid=web_share
+**Google Play** - https://play.google.com/store/apps/details?id=com.glosper.kovira&pcampaignid=web_share
 
-**iOS** — not yet. Planned, no date.
+**iOS** - not yet. Planned, no date.
 
 ## Permissions and what they do
 
 Kovira asks for the minimum set of permissions, and uses them only as
 described:
 
-- **Internet** — only for Google Drive backup, when you initiate one.
-- **Notifications** — only for reminders you create yourself (recurring
+- **Internet** - only for Google Drive backup, when you initiate one.
+- **Notifications** - only for reminders you create yourself (recurring
   income, recurring transfers, bill reminders). Kovira sends nothing else.
 
 No permission is requested unless you actually use the feature it powers.
 
 ## Tech stack
 
-- **Flutter** — single codebase, fast iteration
-- **SQLite** via `sqflite` — local-first storage, integer-cents money
+- **Flutter** - single codebase, fast iteration
+- **SQLite** via `sqflite` - local-first storage, integer-cents money
   representation
-- **Google Drive API** — user-owned encrypted backups
-- **Material 3** — light and dark themes with adaptive colour accents
+- **Google Drive API** - user-owned encrypted backups
+- **Material 3** - light and dark themes with adaptive colour accents
 - No third-party analytics, crash reporters, or ad SDKs
 
 Bugs and feature requests go in [Issues](https://github.com/Glospers/Kovira/issues).
