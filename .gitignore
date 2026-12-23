@@ -52,7 +52,6 @@ ios/Runner/GoogleService-Info.plist
 # Per-machine gradle config
 android/gradle.properties
 
-# Local stray files (worktree scratch, test screenshots, scripts)
+# Local stray files
 tree.txt
-strip_comments.py
 flutter_*.png
