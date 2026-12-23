@@ -125,4 +125,4 @@ the repository for licensing or commercial inquiries.
 
 ---
 
-Built by [Glosper Studio](https://github.com/Glospers).
+Built by [Glosper Studio](https://glosperstudio.com/).
