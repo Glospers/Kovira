@@ -439,7 +439,13 @@ class MainShellState extends State<MainShell>
 
   bool _tutorialActive = false;
 
-  bool get _shellSwipeLocked => _dashboardSwipeLocked;
+  bool get _shellSwipeLocked => _dashboardSwipeLocked || pagesLocked;
+
+  bool get pagesLocked => TutorialService.instance.pagesLocked.value;
+
+  void _onPagesLockedChanged() {
+    if (mounted) setState(() {});
+  }
 
   void _startBottomBarDrag(DragStartDetails details) {
     if (_shellSwipeLocked || !_pageCtrl.hasClients) return;
@@ -462,6 +468,7 @@ class MainShellState extends State<MainShell>
     MainShell._activeState = this;
     _slide = createTicker(_onSlideTick);
     TutorialService.instance.isActive.addListener(_onTutorialActiveChanged);
+    TutorialService.instance.pagesLocked.addListener(_onPagesLockedChanged);
     _lifecycle = AppLifecycleListener(
       onResume: AutoBillService.instance.run,
       onRestart: _remindUnpaidBills,
@@ -585,6 +592,7 @@ class MainShellState extends State<MainShell>
   void dispose() {
     if (MainShell._activeState == this) MainShell._activeState = null;
     TutorialService.instance.isActive.removeListener(_onTutorialActiveChanged);
+    TutorialService.instance.pagesLocked.removeListener(_onPagesLockedChanged);
     _lifecycle.dispose();
     AutoBillService.instance.stop();
     _cancelBottomBarDrag();

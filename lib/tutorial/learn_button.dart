@@ -116,9 +116,12 @@ class _LearnButtonState extends State<LearnButton> {
   Future<void> _onTap() async {
     if (_chainInFlight) return;
     _chainInFlight = true;
+    final pagesLocked = TutorialService.instance.pagesLocked;
+    pagesLocked.value = true;
     try {
       await _runChain();
     } finally {
+      pagesLocked.value = false;
       LearnService.instance.setPendingDialog(null);
       _chainInFlight = false;
     }
@@ -205,12 +208,14 @@ class _LearnButtonState extends State<LearnButton> {
 
     if (!learn.swipePageSeen && shell != null) {
       // Swiping away closes this page, so the shell carries the tour on.
+      svc.pagesLocked.value = false;
       await svc.show(
         shell.context,
         TutorialIds.learnGlobalSwipePage,
         force: true,
         forced: true,
       );
+      svc.pagesLocked.value = true;
       await learn.markSwipePageSeen();
       if (!shell.mounted) return;
 

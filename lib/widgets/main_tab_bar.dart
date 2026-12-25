@@ -83,6 +83,7 @@ class _MainTabBarState extends State<MainTabBar> {
 
   void _updateDrag(double x, double width) {
     if (width <= 0) return;
+    if (MainShell.maybeOf(context)?.pagesLocked ?? false) return;
     final fromStart = Directionality.of(context) == TextDirection.rtl
         ? width - x
         : x;
@@ -144,7 +145,7 @@ class _MainTabBarState extends State<MainTabBar> {
     final shell = MainShell.maybeOf(context);
     if (target == widget.current) {
       shell?.fireCurrentPagePrimaryAction();
-    } else {
+    } else if (shell?.pagesLocked != true) {
       shell?.gotoPage(target);
     }
   }

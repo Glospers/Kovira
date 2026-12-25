@@ -138,6 +138,44 @@ void main() {
             expectVisibleTarget(step);
 
             final target = TutorialTargets.rectOf(step.targetId);
+            final atHome = TutorialNavObserver.instance.depth <= homeDepth;
+            if (atHome && step.id != TutorialIds.learnGlobalSwipePage) {
+              // Sliding must not carry the page away from under a step.
+              final before = shell.currentPage;
+              for (final from in [
+                if (target != null) target.center,
+                const Offset(180, 750),
+                const Offset(180, 400),
+              ]) {
+                if (step.gesture == TutorialGesture.swipeLeft ||
+                    step.gesture == TutorialGesture.swipeRight) {
+                  break;
+                }
+                for (final dx in [-140.0, 140.0]) {
+                  // A slide may close a step that can be tapped away.
+                  if (shownStep()?.id != step.id) break;
+                  final finger = await tester.startGesture(from);
+                  for (var n = 0; n < 7; n++) {
+                    await finger.moveBy(Offset(dx / 7, 0));
+                    await tester.pump(const Duration(milliseconds: 16));
+                  }
+                  await finger.up();
+                  await settle(tester, 8);
+                  expect(shell.currentPage, before, reason: step.id);
+                  final pages = tester.widget<PageView>(find.byType(PageView));
+                  expect(
+                    pages.controller!.page,
+                    MainShellState.indexOf(before),
+                    reason: step.id,
+                  );
+                }
+              }
+              // Steps that may be tapped away can close; the others stay.
+              if (shownStep()?.id != step.id) {
+                await settle(tester);
+                continue;
+              }
+            }
             if (step.id == TutorialIds.learnGlobalSwipePage) {
               extra = 20;
               // The tour has to follow a slide on the bar as well as a swipe.

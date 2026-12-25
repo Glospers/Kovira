@@ -102,7 +102,7 @@ class _HomeScreenState extends State<HomeScreen>
       case 0:
         return Accents.teal;
       case 1:
-        return cs.primary;
+        return PageColors.accounts;
       default:
         return Accents.deepOrange;
     }
@@ -357,7 +357,11 @@ class _HomeScreenState extends State<HomeScreen>
         .where((e) => e.type == 'income' || e.type == 'transfer')
         .toList();
 
-    final pageTints = <Color>[Accents.teal, cs.primary, Accents.deepOrange];
+    final pageTints = <Color>[
+      PageColors.goals,
+      PageColors.accounts,
+      PageColors.budget,
+    ];
     final tint = pageTints[_topPageIndex];
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -1127,8 +1131,8 @@ class _HomeScreenState extends State<HomeScreen>
   Widget _accountsColumn(ColorScheme cs, Color onCard) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final fg = isDark ? cs.onPrimaryContainer : onCard;
-    final tint = cs.primary;
+    final tint = PageColors.accounts;
+    final fg = isDark ? Color.lerp(tint, Colors.white, 0.6)! : onCard;
     if (sources.isEmpty) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,

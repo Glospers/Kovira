@@ -7,6 +7,8 @@ import 'package:kovira/data/backup_service.dart';
 import 'package:kovira/data/encryption_service.dart';
 import 'package:kovira/models/bill_template.dart';
 import 'package:kovira/models/income_source.dart';
+import 'package:kovira/theme/accents.dart';
+import 'package:kovira/theme/app_colors.dart';
 import 'package:kovira/theme/palettes.dart';
 import 'package:kovira/utils/app_info.dart';
 import 'package:kovira/utils/bill_schedule.dart';
@@ -151,6 +153,36 @@ void main() {
     test('have unique ids', () {
       expect(AppPalette.all.map((p) => p.id).toSet().length, 11);
       expect(AppPalette.byId('gone').id, 'kovira');
+    });
+    test('give every page a colour of its own', () {
+      for (final palette in AppPalette.all) {
+        for (final brightness in Brightness.values) {
+          Accents.use(palette, brightness);
+          final pages = {
+            'records': PageColors.records,
+            'budget': PageColors.budget,
+            'sources': PageColors.accounts,
+            'expenses': PageColors.dashboard,
+            'bills': PageColors.bills,
+            'tags': PageColors.categories,
+            'goals': PageColors.goals,
+          };
+          for (final a in pages.entries) {
+            for (final b in pages.entries.where((b) => b.key != a.key)) {
+              final gap =
+                  (a.value.r - b.value.r).abs() +
+                  (a.value.g - b.value.g).abs() +
+                  (a.value.b - b.value.b).abs();
+              expect(
+                gap,
+                greaterThan(0.13),
+                reason: '${palette.id} ${brightness.name}: ${a.key} ${b.key}',
+              );
+            }
+          }
+        }
+      }
+      Accents.use(AppPalette.kovira, Brightness.light);
     });
     for (final palette in AppPalette.all) {
       for (final s in [palette.light, palette.dark]) {

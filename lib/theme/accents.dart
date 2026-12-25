@@ -32,8 +32,15 @@ abstract final class Accents {
   static MaterialColor get indigo => _swatch(shades.indigo);
   static MaterialColor get purple => _swatch(shades.purple);
 
-  static MaterialColor get deepOrange =>
-      isKovira ? Colors.deepOrange : orange;
+  /// The Budget colour. Other themes have a single orange, which Bills uses.
+  static MaterialColor get deepOrange {
+    if (isKovira) return Colors.deepOrange;
+    final base = shades.yellow;
+    return shades.isDark
+        ? yellow
+        : _swatch(Color.lerp(base, Colors.black, 0.15)!);
+  }
+
   static MaterialColor get grey => isKovira ? Colors.grey : _swatch(shades.muted);
   static MaterialColor get gold => isKovira ? Colors.yellow : yellow;
   static Color get learn => isKovira ? const Color(0xFFFFA000) : shades.yellow;

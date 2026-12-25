@@ -21,6 +21,9 @@ class TutorialService {
   int _activeCount = 0;
   final ValueNotifier<bool> isActive = ValueNotifier<bool>(false);
 
+  /// True while a tour needs its page to stay put.
+  final ValueNotifier<bool> pagesLocked = ValueNotifier<bool>(false);
+
   void _enterActive() {
     _activeCount++;
     if (!isActive.value) isActive.value = true;
