@@ -20,8 +20,6 @@ final ValueNotifier<BottomBarMode> bottomBarModeNotifier =
 
 final ValueNotifier<int> currencySymbolNotifier = ValueNotifier<int>(0);
 
-final ValueNotifier<String> handednessNotifier = ValueNotifier<String>('right');
-
 final ValueNotifier<EntryStyle> entryStyleNotifier = ValueNotifier<EntryStyle>(
   EntryStyle.stepByStep,
 );
@@ -93,13 +91,11 @@ class _KoviraAppState extends State<KoviraApp> {
     final mode = await SettingsService.instance.getThemeMode();
     final seen = await SettingsService.instance.hasSeenWelcome();
     final barMode = await SettingsService.instance.getBottomBarMode();
-    final hand = await SettingsService.instance.getHandedness();
     final entryStyle = await SettingsService.instance.getEntryStyle();
     final paletteId = await SettingsService.instance.getPaletteId();
     if (mounted) {
       themeModeNotifier.value = mode;
       bottomBarModeNotifier.value = barMode;
-      handednessNotifier.value = hand;
       entryStyleNotifier.value = entryStyle;
       paletteNotifier.value = AppPalette.byId(paletteId);
       setState(() {

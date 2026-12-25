@@ -5,6 +5,7 @@ import '../data/settings_service.dart';
 import '../theme/palettes.dart';
 import '../utils/currency_symbol.dart';
 import '../utils/money_input.dart';
+import '../widgets/bottom_bar_picker.dart';
 import '../widgets/choice_button.dart';
 import '../widgets/currency_picker.dart';
 import '../widgets/entry_style_picker.dart';
@@ -38,6 +39,11 @@ class FirstSettingsScreen extends StatelessWidget {
     await SettingsService.instance.setEntryStyle(style);
   }
 
+  Future<void> _setBottomBar(BottomBarMode mode) async {
+    bottomBarModeNotifier.value = mode;
+    await SettingsService.instance.setBottomBarMode(mode);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -52,6 +58,7 @@ class FirstSettingsScreen extends StatelessWidget {
             themeModeNotifier,
             paletteNotifier,
             entryStyleNotifier,
+            bottomBarModeNotifier,
             currencySymbolNotifier,
           ]),
           builder: (context, _) => _content(context),
@@ -68,6 +75,7 @@ class FirstSettingsScreen extends StatelessWidget {
     );
     final mode = themeModeNotifier.value;
     final style = entryStyleNotifier.value;
+    final bar = bottomBarModeNotifier.value;
     final override = SettingsService.instance.currencyOverride;
     final auto = autoDetectedCurrencySymbol();
     return Column(
@@ -136,6 +144,17 @@ class FirstSettingsScreen extends StatelessWidget {
               if (override == null)
                 Text('Chosen from your region.', style: faded),
               const SizedBox(height: 26),
+              const _Heading(Icons.touch_app_outlined, 'Bottom bar'),
+              BottomBarPicker(selected: bar, onChanged: _setBottomBar),
+              const SizedBox(height: 12),
+              Text(
+                bar == BottomBarMode.tabs
+                    ? 'Every page is one tap away. Swiping works too.'
+                    : 'One big button for the page you are on. Swipe to '
+                          'change page.',
+                style: faded,
+              ),
+              const SizedBox(height: 26),
               const _Heading(Icons.edit_note, 'Adding expenses and bills'),
               EntryStylePicker(selected: style, onChanged: _setEntryStyle),
               const SizedBox(height: 12),
@@ -147,8 +166,8 @@ class FirstSettingsScreen extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                'Not sure? Pick either one. You can switch at any time in '
-                'Settings, under Adding expenses and bills.',
+                'Not sure? Just pick one. You can switch both at any time in '
+                'Settings, under Bottom bar and Adding expenses and bills.',
                 style: faded,
               ),
               const SizedBox(height: 26),

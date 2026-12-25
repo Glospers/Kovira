@@ -226,10 +226,10 @@ class TutorialMessages {
     TutorialIds.catsCardTapHint: TutorialMessage(
       id: TutorialIds.catsCardTapHint,
       targetId: TutorialTargetIds.catsFirstCard,
-      title: 'Tap to open',
+      title: 'Tap to change, hold to move',
       body:
-          'Tapping a tag opens its full entry list. Long-press '
-          'to rename, re-emoji, or delete.',
+          'Tap a tag to rename it, change its icon, set a budget or '
+          'delete it. Hold and drag it to where you want it.',
     ),
     TutorialIds.goalsAddBtn: TutorialMessage(
       id: TutorialIds.goalsAddBtn,
@@ -730,8 +730,11 @@ class TutorialMessages {
     TutorialIds.learnDataCatsTap: TutorialMessage(
       id: TutorialIds.learnDataCatsTap,
       targetId: TutorialTargetIds.catsFirstCard,
-      title: 'Tap to open',
-      body: 'Opens the tag\'s entry list. Long-press to edit or delete.',
+      title: 'Tap to change, hold to move',
+      body:
+          'Tap to rename it, change its icon, set a budget or delete it. '
+          'Hold and drag it to where you want it. Adding an expense shows '
+          'your tags in the same order.',
       gesture: TutorialGesture.tap,
     ),
     TutorialIds.learnDataGoalsTap: TutorialMessage(

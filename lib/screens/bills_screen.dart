@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../theme/accents.dart';
 import 'package:intl/intl.dart';
 import '../widgets/app_bar_icon_button.dart';
-import '../app.dart';
 import '../data/database_helper.dart';
 import '../tutorial/learn_button.dart';
 import '../models/bill_template.dart';
@@ -201,34 +200,25 @@ class _BillsScreenState extends State<BillsScreen>
 
                   if (selectedEmoji.isNotEmpty &&
                       suggestionsForEmoji(selectedEmoji).isNotEmpty) ...[
-                    ValueListenableBuilder<String>(
-                      valueListenable: handednessNotifier,
-                      builder: (_, hand, _) => Align(
-                        alignment: hand == 'left'
-                            ? Alignment.centerLeft
-                            : Alignment.centerRight,
-                        child: Text(
-                          'Quick names for $selectedEmoji:',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Theme.of(
-                              ctx,
-                            ).colorScheme.onSurface.withValues(alpha: 0.7),
-                            fontWeight: FontWeight.w500,
-                          ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        'Quick names for $selectedEmoji:',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(
+                            ctx,
+                          ).colorScheme.onSurface.withValues(alpha: 0.7),
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ),
                     const SizedBox(height: 6),
-                    ValueListenableBuilder<String>(
-                      valueListenable: handednessNotifier,
-                      builder: (_, hand, _) => Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        alignment: hand == 'left'
-                            ? WrapAlignment.start
-                            : WrapAlignment.end,
-                        children: suggestionsForEmoji(selectedEmoji).map((s) {
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.end,
+                      children: suggestionsForEmoji(selectedEmoji).map((s) {
                         final exists = categories.any(
                           (c) => c.name.toLowerCase() == s.toLowerCase(),
                         );
@@ -279,7 +269,6 @@ class _BillsScreenState extends State<BillsScreen>
                           ),
                         );
                       }).toList(),
-                      ),
                     ),
                     const SizedBox(height: 10),
                   ],
@@ -709,9 +698,7 @@ class _BillsScreenState extends State<BillsScreen>
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
               children: [
-                const BillAttentionCard(
-                  margin: EdgeInsets.only(bottom: 12),
-                ),
+                const BillAttentionCard(margin: EdgeInsets.only(bottom: 12)),
                 Text(
                   'Tap to record, long-press to edit',
                   style: TextStyle(

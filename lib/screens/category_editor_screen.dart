@@ -2,7 +2,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../theme/accents.dart';
 import '../widgets/app_bar_icon_button.dart';
-import '../app.dart';
 import '../data/database_helper.dart';
 import '../tutorial/learn_button.dart';
 import '../models/category.dart';
@@ -14,6 +13,7 @@ import '../widgets/live_icon.dart';
 import '../widgets/big_action_button.dart';
 import '../widgets/main_menu_sheet.dart';
 import '../widgets/main_shell.dart';
+import '../widgets/tag_grid.dart';
 import 'settings_screen.dart';
 import '../tutorial/tutorial_targets.dart';
 import '../tutorial/tutorial_ids.dart';
@@ -184,34 +184,25 @@ class _CategoryEditorScreenState extends State<CategoryEditorScreen>
                   ),
                   if (suggestionsForEmoji(icon).isNotEmpty) ...[
                     const SizedBox(height: 12),
-                    ValueListenableBuilder<String>(
-                      valueListenable: handednessNotifier,
-                      builder: (_, hand, _) => Align(
-                        alignment: hand == 'left'
-                            ? Alignment.centerLeft
-                            : Alignment.centerRight,
-                        child: Text(
-                          'Quick names for $icon:',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Theme.of(
-                              ctx,
-                            ).colorScheme.onSurface.withValues(alpha: 0.7),
-                            fontWeight: FontWeight.w500,
-                          ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        'Quick names for $icon:',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(
+                            ctx,
+                          ).colorScheme.onSurface.withValues(alpha: 0.7),
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ),
                     const SizedBox(height: 6),
-                    ValueListenableBuilder<String>(
-                      valueListenable: handednessNotifier,
-                      builder: (_, hand, _) => Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        alignment: hand == 'left'
-                            ? WrapAlignment.start
-                            : WrapAlignment.end,
-                        children: suggestionsForEmoji(icon)
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.end,
+                      children: suggestionsForEmoji(icon)
                           .map(
                             (s) => GestureDetector(
                               onTap: () => sl(() => nameCtrl.text = s),
@@ -224,7 +215,9 @@ class _CategoryEditorScreenState extends State<CategoryEditorScreen>
                                   color: Accents.purple.withValues(alpha: 0.12),
                                   borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
-                                    color: Accents.purple.withValues(alpha: 0.4),
+                                    color: Accents.purple.withValues(
+                                      alpha: 0.4,
+                                    ),
                                   ),
                                 ),
                                 child: Text(
@@ -238,7 +231,6 @@ class _CategoryEditorScreenState extends State<CategoryEditorScreen>
                             ),
                           )
                           .toList(),
-                      ),
                     ),
                   ],
                 ],
@@ -442,7 +434,9 @@ class _CategoryEditorScreenState extends State<CategoryEditorScreen>
               title: Text(
                 locked ? 'Default — cannot delete' : 'Delete',
                 style: TextStyle(
-                  color: locked ? Theme.of(sheetCtx).disabledColor : Accents.red,
+                  color: locked
+                      ? Theme.of(sheetCtx).disabledColor
+                      : Accents.red,
                 ),
               ),
               enabled: !locked,
@@ -780,7 +774,8 @@ class _CategoryEditorScreenState extends State<CategoryEditorScreen>
             }
 
             final w = c.maxWidth - 24;
-            final h = c.maxHeight - 24;
+            const hintHeight = 32.0;
+            final h = c.maxHeight - 24 - hintHeight;
             double bestSize = 0;
             for (int col = 1; col <= n; col++) {
               final rows = (n / col).ceil();
@@ -795,19 +790,22 @@ class _CategoryEditorScreenState extends State<CategoryEditorScreen>
                 children: [
                   Expanded(
                     child: Center(
-                      child: Wrap(
-                        alignment: WrapAlignment.center,
+                      child: TagGrid(
+                        tags: categories,
+                        tileSize: bestSize - 8,
                         spacing: 8,
-                        runSpacing: 8,
-                        children: categories.asMap().entries.map((entry) {
-                          final cat = entry.value;
+                        alignment: WrapAlignment.center,
+                        onHold: _showCategoryActions,
+                        onMoved: (tags) {
+                          setState(() => categories = tags);
+                          DatabaseHelper.instance.saveCategoryOrder(tags);
+                        },
+                        tileBuilder: (cat) {
                           final locked = _isLocked(cat);
                           final tile = GestureDetector(
-                            onLongPress: () => _showCategoryActions(cat),
                             onTap: () => _showCategoryActions(cat),
-                            child: SizedBox(
-                              width: bestSize - 8,
-                              height: bestSize - 8,
+                            child: ColoredBox(
+                              color: Colors.transparent,
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
@@ -878,15 +876,31 @@ class _CategoryEditorScreenState extends State<CategoryEditorScreen>
                               ),
                             ),
                           );
-                          return entry.key == 0
+                          return cat.id == categories.first.id
                               ? TutorialTarget(
                                   id: TutorialTargetIds.catsFirstCard,
                                   child: tile,
                                 )
                               : tile;
-                        }).toList(),
+                        },
                       ),
                     ),
+                  ),
+                  SizedBox(
+                    height: hintHeight,
+                    child: n < 2
+                        ? null
+                        : Center(
+                            child: Text(
+                              'Hold and drag a tag to move it',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: cs.onSurface.withValues(alpha: 0.6),
+                              ),
+                            ),
+                          ),
                   ),
                 ],
               ),

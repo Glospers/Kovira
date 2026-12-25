@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/settings_service.dart';
+import 'preview_card.dart';
 
 /// Offers both entry styles, each with a small form that fills itself in.
 /// Both forms record the same expense, so the difference is easy to see.
@@ -64,98 +65,26 @@ class _EntryStylePickerState extends State<EntryStylePicker>
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Expanded(
-        child: _StyleCard(
+        child: PreviewCard(
+          height: 218,
           label: 'Step by step',
           selected: widget.selected == EntryStyle.stepByStep,
           onTap: () => widget.onChanged(EntryStyle.stepByStep),
-          form: _StepForm(question: _question, answered: _answered),
+          child: _StepForm(question: _question, answered: _answered),
         ),
       ),
       const SizedBox(width: 10),
       Expanded(
-        child: _StyleCard(
+        child: PreviewCard(
+          height: 218,
           label: 'All on one page',
           selected: widget.selected == EntryStyle.onePage,
           onTap: () => widget.onChanged(EntryStyle.onePage),
-          form: _PageForm(answers: _question + (_answered ? 1 : 0)),
+          child: _PageForm(answers: _question + (_answered ? 1 : 0)),
         ),
       ),
     ],
   );
-}
-
-class _StyleCard extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final Widget form;
-
-  const _StyleCard({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    required this.form,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: Material(
-        color: cs.surfaceContainerHighest,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(
-            color: selected ? cs.primary : Colors.transparent,
-            width: 2,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Column(
-              children: [
-                ExcludeSemantics(
-                  child: MediaQuery.withNoTextScaling(
-                    child: FittedBox(
-                      child: Container(
-                        width: 140,
-                        height: 218,
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: theme.scaffoldBackgroundColor,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: cs.outline.withValues(alpha: 0.4),
-                          ),
-                        ),
-                        child: form,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: selected ? cs.primary : cs.onSurface,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _StepForm extends StatelessWidget {

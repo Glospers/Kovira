@@ -21,6 +21,7 @@ void main() {
     themeModeNotifier.value = ThemeMode.system;
     paletteNotifier.value = AppPalette.kovira;
     entryStyleNotifier.value = EntryStyle.stepByStep;
+    bottomBarModeNotifier.value = BottomBarMode.tabs;
     await SettingsService.instance.setCurrencyOverride(null);
   });
 
@@ -78,6 +79,8 @@ void main() {
       await settle(tester);
       expect(find.textContaining('£'), findsOneWidget);
 
+      await tap(tester, 'Dedicated');
+      expect(bottomBarModeNotifier.value, BottomBarMode.dedicated);
       await tap(tester, 'All on one page');
       // Long enough for the previews to show every question.
       for (var i = 0; i < 90; i++) {
@@ -92,6 +95,7 @@ void main() {
       expect(await saved.getThemeMode(), ThemeMode.dark);
       expect(await saved.getPaletteId(), theme.id);
       expect(await saved.getEntryStyle(), EntryStyle.onePage);
+      expect(await saved.getBottomBarMode(), BottomBarMode.dedicated);
       expect(saved.currencyOverride, '£');
       expect(await saved.hasSeenWelcome(), isFalse);
 

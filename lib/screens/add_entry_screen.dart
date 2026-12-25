@@ -7,6 +7,7 @@ import '../data/settings_service.dart';
 import '../models/category.dart';
 import '../models/income_source.dart';
 import '../models/ledger_entry.dart';
+import '../widgets/tag_grid.dart';
 import '../widgets/category_icon.dart';
 import '../utils/emoji_suggestions.dart';
 import '../utils/currency_symbol.dart';
@@ -172,7 +173,7 @@ class _AddEntryScreenState extends State<AddEntryScreen>
   Future<void> _loadData() async {
     final db = DatabaseHelper.instance;
     _sources = await db.getActiveSources();
-    _categories = await db.getCategoriesByUsage();
+    _categories = await db.getCategoriesForPicker();
 
     if (widget.existing != null) {
       final e = widget.existing!;
@@ -189,7 +190,7 @@ class _AddEntryScreenState extends State<AddEntryScreen>
       if (_categories.isNotEmpty) {
         _cat =
             _categories.where((c) => c.id == e.categoryId).firstOrNull ??
-            _categories.first;
+            _categories.last;
         _suggestions = await db.getSuggestions(_cat!.id!);
       }
       _statusChosen = true;
@@ -1218,113 +1219,107 @@ class _AddEntryScreenState extends State<AddEntryScreen>
           LayoutBuilder(
             builder: (ctx, c) {
               final tileSize = ((c.maxWidth - 20) / 3).clamp(80.0, 140.0);
-              return ValueListenableBuilder<String>(
-                valueListenable: handednessNotifier,
-                builder: (_, hand, _) => Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  alignment: hand == 'left'
-                      ? WrapAlignment.start
-                      : WrapAlignment.end,
-                  children: _categoryTiles(tileSize),
-                ),
+              return TagGrid(
+                tags: _categories,
+                tileSize: tileSize,
+                alignment: WrapAlignment.end,
+                leading: _newTagTile(),
+                tileBuilder: _tagTile,
+                onMoved: (tags) {
+                  setState(() => _categories = tags);
+                  DatabaseHelper.instance.saveCategoryOrder(tags);
+                },
               );
             },
           ),
+          if (_categories.length > 1)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                'Hold a tag to move it',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.onSurface.withValues(alpha: 0.6),
+                ),
+              ),
+            ),
         ],
       ),
     );
   }
 
-  List<Widget> _categoryTiles(double tileSize) {
+  Widget _newTagTile() {
     final cs = Theme.of(context).colorScheme;
-    final sorted = List<Category>.from(_categories.reversed);
-    final widgets = <Widget>[];
-
-    widgets.add(
-      SizedBox(
-        width: tileSize,
-        height: tileSize,
-        child: GestureDetector(
-          onTap: _addNewCategory,
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              color: cs.surfaceContainerHighest,
-              border: Border.all(color: cs.outline),
+    return GestureDetector(
+      onTap: _addNewCategory,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          color: cs.surfaceContainerHighest,
+          border: Border.all(color: cs.outline),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.add,
+              size: 30,
+              color: cs.onSurface.withValues(alpha: 0.5),
             ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.add,
-                  size: 30,
-                  color: cs.onSurface.withValues(alpha: 0.5),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'New',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: cs.onSurface.withValues(alpha: 0.5),
-                  ),
-                ),
-              ],
+            const SizedBox(height: 4),
+            Text(
+              'New',
+              style: TextStyle(
+                fontSize: 13,
+                color: cs.onSurface.withValues(alpha: 0.5),
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
+  }
 
-    for (final c in sorted) {
-      widgets.add(
-        SizedBox(
-          width: tileSize,
-          height: tileSize,
-          child: GestureDetector(
-            onTap: () async {
-              setState(() => _cat = c);
-              final suggestions = await DatabaseHelper.instance.getSuggestions(
-                c.id!,
-              );
-              if (!mounted || _cat?.id != c.id) return;
-              setState(() => _suggestions = suggestions);
-              _advance();
-            },
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                color: _onePage && _cat?.id == c.id
-                    ? cs.primaryContainer
-                    : cs.surfaceContainerHighest,
-                border: _onePage && _cat?.id == c.id
-                    ? Border.all(color: cs.primary, width: 2)
-                    : null,
-              ),
-              padding: const EdgeInsets.all(6),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  RawCategoryIcon(icon: c.icon, color: c.color, size: 26),
-                  const SizedBox(height: 6),
-                  Text(
-                    c.name,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
-            ),
-          ),
+  Widget _tagTile(Category c) {
+    final cs = Theme.of(context).colorScheme;
+    return GestureDetector(
+      onTap: () async {
+        setState(() => _cat = c);
+        final suggestions = await DatabaseHelper.instance.getSuggestions(c.id!);
+        if (!mounted || _cat?.id != c.id) return;
+        setState(() => _suggestions = suggestions);
+        _advance();
+      },
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          color: _onePage && _cat?.id == c.id
+              ? cs.primaryContainer
+              : cs.surfaceContainerHighest,
+          border: _onePage && _cat?.id == c.id
+              ? Border.all(color: cs.primary, width: 2)
+              : null,
         ),
-      );
-    }
-    return widgets;
+        padding: const EdgeInsets.all(6),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            RawCategoryIcon(icon: c.icon, color: c.color, size: 26),
+            const SizedBox(height: 6),
+            Text(
+              c.name,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _inName() {
@@ -1371,61 +1366,53 @@ class _AddEntryScreenState extends State<AddEntryScreen>
     final cs = Theme.of(context).colorScheme;
     return [
       if (_suggestions.isNotEmpty) ...[
-        ValueListenableBuilder<String>(
-          valueListenable: handednessNotifier,
-          builder: (_, hand, _) => Align(
-            alignment: hand == 'left'
-                ? Alignment.centerLeft
-                : Alignment.centerRight,
-            child: Text(
-              'Suggestions from past entries:',
-              style: TextStyle(
-                fontSize: 12,
-                color: cs.onSurface.withValues(alpha: 0.55),
-              ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: Text(
+            'Suggestions from past entries:',
+            style: TextStyle(
+              fontSize: 12,
+              color: cs.onSurface.withValues(alpha: 0.55),
             ),
           ),
         ),
         const SizedBox(height: 8),
-        ValueListenableBuilder<String>(
-          valueListenable: handednessNotifier,
-          builder: (_, hand, _) => Wrap(
-            key: _nameSuggestionsKey,
-            spacing: 8,
-            runSpacing: 8,
-            alignment: hand == 'left' ? WrapAlignment.start : WrapAlignment.end,
-            children: _suggestions.reversed
-                .map(
-                  (s) => GestureDetector(
-                    onTap: () {
-                      _nameCtrl.text = s;
-                      setState(() => _name = s);
-                      if (!_onePage) _commitFromName();
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
+        Wrap(
+          key: _nameSuggestionsKey,
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.end,
+          children: _suggestions.reversed
+              .map(
+                (s) => GestureDetector(
+                  onTap: () {
+                    _nameCtrl.text = s;
+                    setState(() => _name = s);
+                    if (!_onePage) _commitFromName();
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      color: cs.primaryContainer.withValues(alpha: 0.3),
+                      border: Border.all(
+                        color: cs.primary.withValues(alpha: 0.4),
                       ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        color: cs.primaryContainer.withValues(alpha: 0.3),
-                        border: Border.all(
-                          color: cs.primary.withValues(alpha: 0.4),
-                        ),
-                      ),
-                      child: Text(
-                        s,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                        ),
+                    ),
+                    child: Text(
+                      s,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ),
-                )
-                .toList(),
-          ),
+                ),
+              )
+              .toList(),
         ),
       ],
     ];
@@ -1754,90 +1741,78 @@ class _AddEntryScreenState extends State<AddEntryScreen>
 
                   if (iconCtrl.text.isNotEmpty &&
                       suggestionsForEmoji(iconCtrl.text).isNotEmpty) ...[
-                    ValueListenableBuilder<String>(
-                      valueListenable: handednessNotifier,
-                      builder: (_, hand, _) => Align(
-                        alignment: hand == 'left'
-                            ? Alignment.centerLeft
-                            : Alignment.centerRight,
-                        child: Text(
-                          'Quick names for ${iconCtrl.text}:',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Theme.of(
-                              ctx,
-                            ).colorScheme.onSurface.withValues(alpha: 0.7),
-                            fontWeight: FontWeight.w500,
-                          ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        'Quick names for ${iconCtrl.text}:',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(
+                            ctx,
+                          ).colorScheme.onSurface.withValues(alpha: 0.7),
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ),
                     const SizedBox(height: 6),
-                    ValueListenableBuilder<String>(
-                      valueListenable: handednessNotifier,
-                      builder: (_, hand, _) => Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        alignment: hand == 'left'
-                            ? WrapAlignment.start
-                            : WrapAlignment.end,
-                        children: suggestionsForEmoji(iconCtrl.text).map((s) {
-                          final exists = _categories.any(
-                            (c) => c.name.toLowerCase() == s.toLowerCase(),
-                          );
-                          if (exists) return const SizedBox.shrink();
-                          return GestureDetector(
-                            onTap: () {
-                              nameCtrl.text = s;
-                              Navigator.pop(ctx, true);
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Theme.of(ctx)
-                                    .colorScheme
-                                    .primaryContainer
-                                    .withValues(alpha: 0.5),
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: Theme.of(
-                                    ctx,
-                                  ).colorScheme.primary.withValues(alpha: 0.5),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    iconCtrl.text,
-                                    style: const TextStyle(fontSize: 14),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    s,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                      color: Theme.of(
-                                        ctx,
-                                      ).colorScheme.onPrimaryContainer,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 3),
-                                  Icon(
-                                    Icons.add_circle,
-                                    size: 13,
-                                    color: Theme.of(ctx).colorScheme.primary,
-                                  ),
-                                ],
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.end,
+                      children: suggestionsForEmoji(iconCtrl.text).map((s) {
+                        final exists = _categories.any(
+                          (c) => c.name.toLowerCase() == s.toLowerCase(),
+                        );
+                        if (exists) return const SizedBox.shrink();
+                        return GestureDetector(
+                          onTap: () {
+                            nameCtrl.text = s;
+                            Navigator.pop(ctx, true);
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Theme.of(ctx).colorScheme.primaryContainer
+                                  .withValues(alpha: 0.5),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: Theme.of(
+                                  ctx,
+                                ).colorScheme.primary.withValues(alpha: 0.5),
                               ),
                             ),
-                          );
-                        }).toList(),
-                      ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  iconCtrl.text,
+                                  style: const TextStyle(fontSize: 14),
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  s,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: Theme.of(
+                                      ctx,
+                                    ).colorScheme.onPrimaryContainer,
+                                  ),
+                                ),
+                                const SizedBox(width: 3),
+                                Icon(
+                                  Icons.add_circle,
+                                  size: 13,
+                                  color: Theme.of(ctx).colorScheme.primary,
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }).toList(),
                     ),
                     const SizedBox(height: 10),
                   ],
@@ -1953,10 +1928,9 @@ class _AddEntryScreenState extends State<AddEntryScreen>
     final newId = await DatabaseHelper.instance.insertCategory(
       Category(name: catName, icon: catIcon, color: catColor),
     );
-    _categories = await DatabaseHelper.instance.getCategoriesByUsage();
+    _categories = await DatabaseHelper.instance.getCategoriesForPicker();
     _cat =
-        _categories.where((x) => x.id == newId).firstOrNull ??
-        _categories.first;
+        _categories.where((x) => x.id == newId).firstOrNull ?? _categories.last;
     _suggestions = await DatabaseHelper.instance.getSuggestions(_cat!.id!);
     if (!mounted) return;
     setState(() {});

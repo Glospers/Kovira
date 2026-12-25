@@ -17,7 +17,7 @@ import 'notification_service.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._internal();
-  static const _schemaVersion = 20;
+  static const _schemaVersion = 21;
   static Database? _db;
   static Future<Database>? _opening;
 
@@ -96,7 +96,8 @@ class DatabaseHelper {
 
   Future<void> _create(Database db, int version) async {
     await db.execute('''CREATE TABLE categories (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL, useCount INTEGER NOT NULL DEFAULT 0, color INTEGER
+      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL, useCount INTEGER NOT NULL DEFAULT 0, color INTEGER,
+      sortOrder INTEGER
     )''');
     await db.execute('''CREATE TABLE income_sources (
       id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '💰',
@@ -479,6 +480,9 @@ class DatabaseHelper {
       );
       await db.execute('ALTER TABLE bill_templates ADD COLUMN nextDue TEXT');
     }
+    if (oldVersion < 21) {
+      await db.execute('ALTER TABLE categories ADD COLUMN sortOrder INTEGER');
+    }
   }
 
   Future<void> _createDuePayments(Database db) async {
@@ -697,20 +701,38 @@ class DatabaseHelper {
     });
   }
 
+  /// In the order they were arranged in, with newer tags at the end.
   Future<List<Category>> getCategories() async {
     final db = await database;
     return (await db.query(
       'categories',
-      orderBy: 'id ASC',
+      orderBy: 'sortOrder IS NULL, sortOrder, id',
     )).map((e) => Category.fromMap(e)).toList();
   }
 
-  Future<List<Category>> getCategoriesByUsage() async {
+  /// The order for choosing a tag. Until they are arranged by hand, the most
+  /// used ones come last, where the thumb is.
+  Future<List<Category>> getCategoriesForPicker() async {
+    final tags = await getCategories();
+    if (tags.any((t) => t.sortOrder != null)) return tags;
+    return tags..sort((a, b) {
+      final byUse = a.useCount.compareTo(b.useCount);
+      return byUse != 0 ? byUse : b.id!.compareTo(a.id!);
+    });
+  }
+
+  Future<void> saveCategoryOrder(List<Category> tags) async {
     final db = await database;
-    return (await db.query(
-      'categories',
-      orderBy: 'useCount DESC',
-    )).map((e) => Category.fromMap(e)).toList();
+    await db.transaction((txn) async {
+      for (final (place, tag) in tags.indexed) {
+        await txn.update(
+          'categories',
+          {'sortOrder': place},
+          where: 'id = ?',
+          whereArgs: [tag.id],
+        );
+      }
+    });
   }
 
   Future<void> incrementCategoryUse(int categoryId) async {

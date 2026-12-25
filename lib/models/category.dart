@@ -5,12 +5,16 @@ class Category {
   final int useCount;
   final int? color;
 
+  /// Its place once the tags have been arranged by hand.
+  final int? sortOrder;
+
   Category({
     this.id,
     required this.name,
     required this.icon,
     this.useCount = 0,
     this.color,
+    this.sortOrder,
   });
 
   static const _palette = [
@@ -43,6 +47,7 @@ class Category {
       icon: map['icon'] as String,
       useCount: (map['useCount'] as int?) ?? 0,
       color: map['color'] as int?,
+      sortOrder: map['sortOrder'] as int?,
     );
   }
 
@@ -53,6 +58,7 @@ class Category {
       'icon': icon,
       'useCount': useCount,
       if (color != null) 'color': color,
+      if (sortOrder != null) 'sortOrder': sortOrder,
     };
   }
 }

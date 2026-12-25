@@ -12,7 +12,6 @@ class SettingsService {
   SettingsService._();
   static final SettingsService instance = SettingsService._();
 
-  static const _keyHandedness = 'handedness';
   static const _keyTheme = 'theme_mode';
   static const _keyNotifPermAsked = 'notif_perm_asked';
   static const _keyUseThousandSep = 'use_thousand_sep';
@@ -83,16 +82,6 @@ class SettingsService {
   Future<void> setAssistedMode(bool value) async {
     final sp = await SharedPreferences.getInstance();
     await sp.setBool(_keyAssistedMode, value);
-  }
-
-  Future<String> getHandedness() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keyHandedness) ?? 'right';
-  }
-
-  Future<void> setHandedness(String value) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyHandedness, value);
   }
 
   Future<ThemeMode> getThemeMode() async {
