@@ -8,6 +8,14 @@ mobile wallets, bank accounts, and the IOUs in between.
 Built with Flutter. Android-first. Offline by default. No accounts. No ads.
 No tracking.
 
+<p align="center">
+  <a href="https://play.google.com/store/apps/details?id=com.glosper.kovira"><b>Get it on Google Play</b></a>
+</p>
+
+<p align="center">
+  <img src="screenshots/demo.gif" alt="Adding an expense, moving between pages, arranging tags and switching theme in Kovira" width="280" />
+</p>
+
 ---
 
 ## Why Kovira exists
@@ -48,9 +56,15 @@ neatly into what existing apps expect.
   category. Override a single month when something special happens, without
   losing your default.
 
-- **Assisted tutorials, only when you need them.** Short spotlight hints
-  fire the first time you touch each feature. Skip them entirely from the
-  welcome screen if you'd rather dive in.
+- **One expense, several accounts.** See the balance while you type. If one
+  account can't cover it, pay the rest from another.
+
+- **Made to fit you.** Eleven themes, each with a light and a dark side. Add
+  entries step by step or all on one page, pick the bottom bar you prefer,
+  and hold and drag tags into the order you like.
+
+- **Help when you ask for it.** Every page has a Learn button that walks you
+  through it. Tap it whenever you want, or never.
 
 - **Offline-first. No account required.** Your data lives in an
   encrypted database on your phone. No signup, no cloud dependency, no harvesting.
@@ -78,19 +92,41 @@ encryption.
   is uploaded to any server run by me or anyone else.
 - No analytics. No crash reporters that phone home. No ad SDKs. No
   third-party trackers of any kind.
-- Network access is used only for the Google Drive backup feature you opt
-  into. You can deny or revoke it from your device settings any time.
+- Network access is used for the Google Drive backup you opt into, and by
+  the Google Play version to check for app updates. Nothing else.
 - Notification access is used only for reminders you set up yourself.
 
 Read the full [Privacy Policy](https://glospers.github.io/Kovira/privacy.html).
 
 ## Screenshots
 
-Coming soon.
+<table>
+  <tr>
+    <td align="center"><img src="screenshots/expenses.png" alt="Expenses" width="200" /><br />Expenses</td>
+    <td align="center"><img src="screenshots/add-expense.png" alt="Adding an expense" width="200" /><br />Adding an expense</td>
+    <td align="center"><img src="screenshots/bills.png" alt="Bills" width="200" /><br />Bills</td>
+    <td align="center"><img src="screenshots/budget.png" alt="Budget" width="200" /><br />Budget</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="screenshots/graph.png" alt="Graphs" width="200" /><br />Graphs</td>
+    <td align="center"><img src="screenshots/goals.png" alt="Goals" width="200" /><br />Goals</td>
+    <td align="center"><img src="screenshots/tags.png" alt="Tags" width="200" /><br />Tags</td>
+    <td align="center"><img src="screenshots/themes.png" alt="Themes" width="200" /><br />Themes</td>
+  </tr>
+</table>
+
+The same page in the light theme, and in Rosé Pine with the dedicated bottom bar:
+
+<p>
+  <img src="screenshots/light.png" alt="Expenses in the light theme" width="200" />
+  <img src="screenshots/rose-pine.png" alt="Expenses in Rosé Pine" width="200" />
+</p>
+
+All names and amounts shown are made up.
 
 ## Install
 
-**Google Play** - https://play.google.com/store/apps/details?id=com.glosper.kovira&pcampaignid=web_share
+**Google Play** - https://play.google.com/store/apps/details?id=com.glosper.kovira
 
 **iOS** - not yet. Planned, no date.
 
@@ -99,11 +135,12 @@ Coming soon.
 Kovira asks for the minimum set of permissions, and uses them only as
 described:
 
-- **Internet** - only for Google Drive backup, when you initiate one.
-- **Notifications** - only for reminders you create yourself (recurring
-  income, recurring transfers, bill reminders). Kovira sends nothing else.
-
-No permission is requested unless you actually use the feature it powers.
+- **Internet** - Google Drive backup, when you use it, and the Google Play
+  update check.
+- **Notifications** - reminders you create yourself (recurring income and
+  transfers) and notices about automatic bills you set up. Kovira asks for
+  this only when you first need it.
+- **Run at startup** - puts your reminders back after the phone restarts.
 
 ## Tech stack
 
@@ -111,7 +148,7 @@ No permission is requested unless you actually use the feature it powers.
 - **SQLite** via `sqflite_sqlcipher` - encrypted local-first storage, integer-cents money
   representation
 - **Google Drive API** - user-owned encrypted backups
-- **Material 3** - built-in light and dark themes, including Rosé Pine,
+- **Material 3** - eleven built-in light and dark themes, including Rosé Pine,
   Catppuccin, Nord and more
 - No third-party analytics, crash reporters, or ad SDKs
 
