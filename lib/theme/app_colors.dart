@@ -73,12 +73,12 @@ class AppColorsDark {
 
 class PageColors {
   static Color get records => Accents.blue;
-  static Color get accounts => Accents.green;
+  static Color get accounts => Accents.isKovira ? Accents.teal : Accents.green;
   static Color get dashboard => Accents.expense;
   static Color get bills => Accents.orange;
   static Color get categories => Accents.purple;
   static Color get budget => Accents.deepOrange;
-  static Color get goals => Accents.teal;
+  static Color get goals => Accents.isKovira ? Colors.pink : Accents.teal;
 }
 
 class DueColors {

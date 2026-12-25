@@ -11,6 +11,8 @@ import '../tutorial/tutorial_targets.dart';
 import '../utils/app_info.dart';
 import '../utils/currency_symbol.dart';
 import '../utils/money_input.dart';
+import '../widgets/choice_button.dart';
+import '../widgets/currency_picker.dart';
 import '../widgets/live_icon.dart';
 import '../widgets/main_shell.dart';
 import 'backup_screen.dart';
@@ -500,11 +502,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    _themeBtn('Light', ThemeMode.light, cs),
+                    _themeBtn('Light', ThemeMode.light),
                     const SizedBox(width: 8),
-                    _themeBtn('Dark', ThemeMode.dark, cs),
+                    _themeBtn('Dark', ThemeMode.dark),
                     const SizedBox(width: 8),
-                    _themeBtn('Auto', ThemeMode.system, cs),
+                    _themeBtn('Auto', ThemeMode.system),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -553,14 +555,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       'Step by step',
                       entryStyleNotifier.value == EntryStyle.stepByStep,
                       () => _setEntryStyle(EntryStyle.stepByStep),
-                      cs,
                     ),
                     const SizedBox(width: 8),
                     _choiceBtn(
                       'All on one page',
                       entryStyleNotifier.value == EntryStyle.onePage,
                       () => _setEntryStyle(EntryStyle.onePage),
-                      cs,
                     ),
                   ],
                 ),
@@ -600,14 +600,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   valueListenable: bottomBarModeNotifier,
                   builder: (_, mode, _) => Row(
                     children: [
-                      _barModeBtn('Tabs', BottomBarMode.tabs, mode, cs),
+                      _barModeBtn('Tabs', BottomBarMode.tabs, mode),
                       const SizedBox(width: 8),
-                      _barModeBtn(
-                        'Dedicated',
-                        BottomBarMode.dedicated,
-                        mode,
-                        cs,
-                      ),
+                      _barModeBtn('Dedicated', BottomBarMode.dedicated, mode),
                     ],
                   ),
                 ),
@@ -782,7 +777,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final shown = override ?? auto;
     final label = override == null ? 'Auto · $auto' : 'Manual override';
     return InkWell(
-      onTap: _openCurrencyPicker,
+      onTap: () => showCurrencyPicker(context),
       borderRadius: BorderRadius.circular(10),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
@@ -793,10 +788,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const Text('Currency', style: TextStyle(fontSize: 17)),
             const Spacer(),
             Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 4,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
                 color: cs.primary.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(8),
@@ -835,138 +827,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Future<void> _openCurrencyPicker() async {
-    final cs = Theme.of(context).colorScheme;
-    final auto = autoDetectedCurrencySymbol();
-    final searchCtrl = TextEditingController();
-    final entries = targetMarketSymbols.entries.toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (ctx, setSheet) {
-          final query = searchCtrl.text.trim().toUpperCase();
-          final filtered = query.isEmpty
-              ? entries
-              : entries
-                    .where(
-                      (e) =>
-                          e.key.contains(query) ||
-                          e.value.toUpperCase().contains(query),
-                    )
-                    .toList();
-          return Padding(
-            padding: EdgeInsets.only(
-              left: 20,
-              right: 20,
-              top: 18,
-              bottom: 20 + MediaQuery.of(ctx).viewInsets.bottom,
-            ),
-            child: SizedBox(
-              height: MediaQuery.of(ctx).size.height * 0.7,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        'Currency',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                          color: cs.onSurface,
-                        ),
-                      ),
-                      const Spacer(),
-                      TextButton.icon(
-                        onPressed: () async {
-                          await SettingsService.instance.setCurrencyOverride(
-                            null,
-                          );
-                          currencySymbolNotifier.value++;
-                          if (ctx.mounted) Navigator.pop(ctx);
-                          if (mounted) setState(() {});
-                        },
-                        icon: const Icon(Icons.auto_awesome, size: 18),
-                        label: Text('Use auto ($auto)'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: searchCtrl,
-                    onChanged: (_) => setSheet(() {}),
-                    decoration: InputDecoration(
-                      hintText: 'Search by country code or symbol',
-                      prefixIcon: const Icon(Icons.search),
-                      isDense: true,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Expanded(
-                    child: ListView.separated(
-                      itemCount: filtered.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (_, i) {
-                        final e = filtered[i];
-                        final selected =
-                            SettingsService.instance.currencyOverride ==
-                            e.value;
-                        return ListTile(
-                          dense: true,
-                          leading: SizedBox(
-                            width: 38,
-                            child: Center(
-                              child: Text(
-                                e.value,
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
-                                  color: cs.primary,
-                                ),
-                              ),
-                            ),
-                          ),
-                          title: Text(
-                            e.key,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          trailing: selected
-                              ? Icon(Icons.check, color: cs.primary)
-                              : null,
-                          onTap: () async {
-                            await SettingsService.instance.setCurrencyOverride(
-                              e.value,
-                            );
-                            currencySymbolNotifier.value++;
-                            if (ctx.mounted) Navigator.pop(ctx);
-                            if (mounted) setState(() {});
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
       ),
     );
   }
@@ -1046,67 +906,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     handednessNotifier.value = value;
   }
 
-  Widget _barModeBtn(
-    String label,
-    BottomBarMode mode,
-    BottomBarMode current,
-    ColorScheme cs,
-  ) => _choiceBtn(label, current == mode, () => _setBottomBarMode(mode), cs);
+  Widget _barModeBtn(String label, BottomBarMode mode, BottomBarMode current) =>
+      _choiceBtn(label, current == mode, () => _setBottomBarMode(mode));
 
-  Widget _choiceBtn(
-    String label,
-    bool sel,
-    VoidCallback onTap,
-    ColorScheme cs,
-  ) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final unselectedBg = isDark
-        ? cs.surfaceContainerHighest
-        : Color.lerp(cs.primary, Colors.white, 0.78)!;
-    final unselectedBorder = isDark
-        ? Colors.transparent
-        : Color.lerp(cs.primary, Colors.white, 0.55)!;
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedScale(
-          duration: const Duration(milliseconds: 160),
-          scale: sel ? 1.04 : 1.0,
-          curve: Curves.easeOut,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOut,
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: BoxDecoration(
-              color: sel ? cs.primary : unselectedBg,
-              borderRadius: BorderRadius.circular(10),
-              border: sel
-                  ? null
-                  : Border.all(color: unselectedBorder, width: 1),
-              boxShadow: sel
-                  ? [
-                      BoxShadow(
-                        color: cs.primary.withValues(alpha: 0.35),
-                        blurRadius: 10,
-                        spreadRadius: 1,
-                      ),
-                    ]
-                  : null,
-            ),
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: sel ? cs.onPrimary : cs.onSurface,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _choiceBtn(String label, bool sel, VoidCallback onTap) =>
+      ChoiceButton(label: label, selected: sel, onTap: onTap);
 
   Widget _helpSection(ColorScheme cs) {
     return Column(
@@ -1244,56 +1048,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _themeBtn(String label, ThemeMode mode, ColorScheme cs) {
-    final sel = _theme == mode;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final unselectedBg = isDark
-        ? cs.surfaceContainerHighest
-        : Color.lerp(cs.primary, Colors.white, 0.78)!;
-    final unselectedBorder = isDark
-        ? Colors.transparent
-        : Color.lerp(cs.primary, Colors.white, 0.55)!;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => _setTheme(mode),
-        child: AnimatedScale(
-          duration: const Duration(milliseconds: 160),
-          scale: sel ? 1.04 : 1.0,
-          curve: Curves.easeOut,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOut,
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: BoxDecoration(
-              color: sel ? cs.primary : unselectedBg,
-              borderRadius: BorderRadius.circular(10),
-              border: sel
-                  ? null
-                  : Border.all(color: unselectedBorder, width: 1),
-              boxShadow: sel
-                  ? [
-                      BoxShadow(
-                        color: cs.primary.withValues(alpha: 0.35),
-                        blurRadius: 10,
-                        spreadRadius: 1,
-                      ),
-                    ]
-                  : null,
-            ),
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: sel ? cs.onPrimary : cs.onSurface,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _themeBtn(String label, ThemeMode mode) =>
+      _choiceBtn(label, _theme == mode, () => _setTheme(mode));
 }
 
 class _GlowingLogo extends StatefulWidget {

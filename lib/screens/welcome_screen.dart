@@ -2,15 +2,46 @@ import 'package:flutter/material.dart';
 import '../data/settings_service.dart';
 import '../utils/strings.dart';
 import '../widgets/live_icon.dart';
+import 'first_settings_screen.dart';
 
-class WelcomeScreen extends StatelessWidget {
+/// Greets a new user, then offers the few settings worth choosing first.
+class WelcomeScreen extends StatefulWidget {
   final VoidCallback onDone;
   const WelcomeScreen({super.key, required this.onDone});
 
-  Future<void> _continue() async {
+  @override
+  State<WelcomeScreen> createState() => _WelcomeScreenState();
+}
+
+class _WelcomeScreenState extends State<WelcomeScreen> {
+  bool _choosing = false;
+
+  Future<void> _finish() async {
     await SettingsService.instance.markWelcomeSeen();
-    onDone();
+    widget.onDone();
   }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_choosing,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) setState(() => _choosing = false);
+    },
+    child: AnimatedSwitcher(
+      duration: const Duration(milliseconds: 280),
+      child: _choosing
+          ? FirstSettingsScreen(
+              onBack: () => setState(() => _choosing = false),
+              onDone: _finish,
+            )
+          : _Greeting(onContinue: () => setState(() => _choosing = true)),
+    ),
+  );
+}
+
+class _Greeting extends StatelessWidget {
+  final VoidCallback onContinue;
+  const _Greeting({required this.onContinue});
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +105,7 @@ class WelcomeScreen extends StatelessWidget {
                 fromScale: 0.85,
                 child: Center(
                   child: ElevatedButton(
-                    onPressed: _continue,
+                    onPressed: onContinue,
                     style: ElevatedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 56,
@@ -147,10 +178,7 @@ class _BreathingLogoState extends State<_BreathingLogo>
               animation: _orbit,
               builder: (_, _) => CustomPaint(
                 size: const Size(200, 200),
-                painter: _LogoHaloPainter(
-                  progress: _orbit.value,
-                  color: teal,
-                ),
+                painter: _LogoHaloPainter(progress: _orbit.value, color: teal),
               ),
             ),
             AnimatedBuilder(

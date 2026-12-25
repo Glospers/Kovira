@@ -100,7 +100,7 @@ class _HomeScreenState extends State<HomeScreen>
   Color _topCardTintForIndex(ColorScheme cs, int index) {
     switch (index) {
       case 0:
-        return Accents.teal;
+        return PageColors.goals;
       case 1:
         return PageColors.accounts;
       default:

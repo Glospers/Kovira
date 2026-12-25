@@ -701,8 +701,8 @@ class _GoalsScreenState extends State<GoalsScreen>
             PulsingGlowIcon(
               icon: Icons.flag_outlined,
               size: 22,
-              color: Accents.teal,
-              glowColor: Accents.teal,
+              color: PageColors.goals,
+              glowColor: PageColors.goals,
               maxBlur: 10,
               minOpacity: 0.10,
               maxOpacity: 0.40,
@@ -770,7 +770,7 @@ class _GoalsScreenState extends State<GoalsScreen>
           id: TutorialTargetIds.goalsAddBtn,
           child: BigActionButton(
             icon: Icons.flag_outlined,
-            tint: Accents.teal,
+            tint: PageColors.goals,
             tooltip: 'Add goal · swipe up for menu',
             onTap: _addOrEditGoal,
             onSwipeUp: () =>
@@ -832,7 +832,7 @@ class _GoalsScreenState extends State<GoalsScreen>
                       ListTile(
                         leading: Icon(
                           Icons.unarchive_outlined,
-                          color: Accents.teal,
+                          color: PageColors.goals,
                         ),
                         title: const Text('Restore to active'),
                         onTap: () => Navigator.pop(context, 'unarchive'),
@@ -841,7 +841,7 @@ class _GoalsScreenState extends State<GoalsScreen>
                       ListTile(
                         leading: Icon(
                           Icons.play_arrow_outlined,
-                          color: Accents.teal,
+                          color: PageColors.goals,
                         ),
                         title: const Text('Resume tracking'),
                         onTap: () => Navigator.pop(context, 'reactivate'),

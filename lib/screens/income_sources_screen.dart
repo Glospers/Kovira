@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/accents.dart';
+import '../theme/app_colors.dart';
 import '../widgets/form_dialog.dart';
 import '../widgets/receive_income_dialog.dart';
 import '../widgets/app_bar_icon_button.dart';
@@ -2386,8 +2387,8 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
             PulsingGlowIcon(
               icon: Icons.account_balance_wallet_outlined,
               size: 22,
-              color: Accents.green,
-              glowColor: Accents.green,
+              color: PageColors.accounts,
+              glowColor: PageColors.accounts,
               maxBlur: 10,
               minOpacity: 0.10,
               maxOpacity: 0.40,
@@ -2426,14 +2427,14 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
           Builder(
             builder: (_) {
               final isDark = Theme.of(context).brightness == Brightness.dark;
-              // Light mode: saturated pastel green bg + white text and
+              // Light mode: saturated pastel page colour bg + white text and
               // icon, matching the BigActionButton / EARNED-SPENT-tile
               // recipe so the Total Balance pill speaks the same
               // colour language as the rest of the app's pastel UI.
 
               final bg = isDark
                   ? cs.primaryContainer
-                  : Color.lerp(Accents.green, Colors.white, 0.20)!;
+                  : Color.lerp(PageColors.accounts, Colors.white, 0.20)!;
               final fg = isDark ? cs.onPrimaryContainer : Accents.onAccent;
               return Container(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -2597,7 +2598,7 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
           id: TutorialTargetIds.accountsAddBtn,
           child: BigActionButton(
             icon: Icons.account_balance_wallet_outlined,
-            tint: Accents.green,
+            tint: PageColors.accounts,
             tooltip: 'Add income source · swipe up for menu',
             onTap: () => _addOrEditAccount(),
             onSwipeUp: () =>
