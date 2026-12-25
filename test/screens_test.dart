@@ -273,6 +273,41 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
 
+    testWidgets('the dots of the dedicated bar move with the pages', (
+      tester,
+    ) async {
+      final pages = await shell(tester);
+      bottomBarModeNotifier.value = BottomBarMode.dedicated;
+      addTearDown(() => bottomBarModeNotifier.value = BottomBarMode.tabs);
+      await settle(tester);
+      double width(MainScreen page) => tester
+          .getSize(
+            find.descendant(
+              of: find.byKey(ValueKey(page)),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .width;
+      expect(width(MainScreen.dashboard), 14);
+      expect(width(MainScreen.bills), 8);
+
+      final finger = await tester.startGesture(const Offset(300, 400));
+      for (var i = 0; i < 12; i++) {
+        await finger.moveBy(const Offset(-20, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final moved = pages.page! - 3;
+      expect(moved, greaterThan(0.3));
+      expect(width(MainScreen.dashboard), closeTo(14 - 6 * moved, 0.01));
+      expect(width(MainScreen.bills), closeTo(8 + 6 * moved, 0.01));
+
+      await finger.up();
+      await settle(tester);
+      expect(width(MainScreen.bills), 14);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
     testWidgets('quick swipes each move one page without waiting', (
       tester,
     ) async {

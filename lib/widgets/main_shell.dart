@@ -58,7 +58,8 @@ Widget shellBottomBar(Widget dedicated, {required MainScreen current}) {
 
 class _ShellPageBubbles extends StatelessWidget {
   final MainScreen current;
-  const _ShellPageBubbles({required this.current});
+  final PageController pages;
+  const _ShellPageBubbles({required this.current, required this.pages});
 
   static const _order = [
     MainScreen.records,
@@ -70,35 +71,51 @@ class _ShellPageBubbles extends StatelessWidget {
     MainScreen.goals,
   ];
 
+  double get _position {
+    if (pages.hasClients && pages.position.hasContentDimensions) {
+      final page = pages.page;
+      if (page != null) return page;
+    }
+    return _order.indexOf(current).toDouble();
+  }
+
   @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      mainAxisSize: MainAxisSize.min,
-      children: _order.map((s) {
-        final color = MainScreenChrome.of(s).color;
-        final active = s == current;
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          width: active ? 14 : 8,
-          height: 8,
-          margin: const EdgeInsets.symmetric(horizontal: 3),
-          decoration: BoxDecoration(
-            color: active ? color : color.withValues(alpha: 0.40),
-            borderRadius: BorderRadius.circular(4),
-            boxShadow: active
-                ? [
-                    BoxShadow(
-                      color: color.withValues(alpha: 0.55),
-                      blurRadius: 8,
-                      spreadRadius: 0.5,
-                    ),
-                  ]
-                : null,
-          ),
-        );
-      }).toList(),
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: pages,
+    builder: (_, _) {
+      final position = _position;
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (index, page) in _order.indexed)
+            _bubble(page, (1 - (position - index).abs()).clamp(0.0, 1.0)),
+        ],
+      );
+    },
+  );
+
+  /// [strength] is how much of the page is on screen.
+  Widget _bubble(MainScreen page, double strength) {
+    final color = MainScreenChrome.of(page).color;
+    return Container(
+      key: ValueKey(page),
+      width: 8 + 6 * strength,
+      height: 8,
+      margin: const EdgeInsets.symmetric(horizontal: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.40 + 0.60 * strength),
+        borderRadius: BorderRadius.circular(4),
+        boxShadow: strength > 0
+            ? [
+                BoxShadow(
+                  color: color.withValues(alpha: 0.55 * strength),
+                  blurRadius: 8,
+                  spreadRadius: 0.5,
+                ),
+              ]
+            : null,
+      ),
     );
   }
 }
@@ -772,7 +789,10 @@ class MainShellState extends State<MainShell>
                   right: 0,
                   bottom: safeBottom + 88,
                   child: IgnorePointer(
-                    child: _ShellPageBubbles(current: _current),
+                    child: _ShellPageBubbles(
+                      current: _current,
+                      pages: _pageCtrl,
+                    ),
                   ),
                 ),
             ],

@@ -592,17 +592,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                     const SizedBox(width: 16),
-                    const Text('Navigation', style: TextStyle(fontSize: 17)),
+                    const Text('Bottom bar', style: TextStyle(fontSize: 17)),
                   ],
                 ),
                 const SizedBox(height: 12),
                 ValueListenableBuilder<BottomBarMode>(
                   valueListenable: bottomBarModeNotifier,
-                  builder: (_, mode, _) => Row(
+                  builder: (_, mode, _) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _barModeBtn('Tabs', BottomBarMode.tabs, mode),
-                      const SizedBox(width: 8),
-                      _barModeBtn('Dedicated', BottomBarMode.dedicated, mode),
+                      Row(
+                        children: [
+                          _barModeBtn('Tabs', BottomBarMode.tabs, mode),
+                          const SizedBox(width: 8),
+                          _barModeBtn(
+                            'Dedicated',
+                            BottomBarMode.dedicated,
+                            mode,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        mode == BottomBarMode.tabs
+                            ? 'Every page is one tap away.'
+                            : 'One big button for the page you are on. '
+                                  'Swipe sideways to change page, or up on '
+                                  'the button for the menu.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: cs.onSurface.withValues(alpha: 0.7),
+                        ),
+                      ),
                     ],
                   ),
                 ),
