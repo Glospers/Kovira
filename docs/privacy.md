@@ -5,8 +5,8 @@ permalink: /privacy.html
 
 # Kovira Privacy Policy
 
-**Effective date:** 2026-05-05
-**Last updated:** 2026-05-05
+**Effective date:** 2026-12-25
+**Last updated:** 2026-12-25
 
 ## The short version
 
@@ -26,10 +26,10 @@ is no cloud account to delete because there is no cloud account.
 
 This policy covers the **Kovira** Android application (package name
 `com.glosper.kovira`) distributed through Google Play and as sideload
-APKs from this repository. It is published by **Tousif Shahriar / Glosper
-Studio** ("we", "us", "the developer") as the sole maintainer.
+APKs from this repository. It is published by **Glosper Studio**
+(<https://glosperstudio.com>; "we", "us", "the developer").
 
-Contact for privacy questions: **glosper.dev@gmail.com**.
+Contact for privacy questions: **comms@glosperstudio.com**.
 
 ## Data we collect
 
@@ -42,23 +42,29 @@ wanted to.
 
 ## Data stored on your device
 
-The app stores the following on your phone, in a local SQLite database
-inside the app's private storage area, accessible only to Kovira:
+The app stores the following on your phone, in the app's private storage
+area, accessible only to Kovira. Your ledger is kept in an encrypted
+database (see [Encryption](#encryption)); display preferences are kept as
+ordinary app settings.
 
 - Income source names, balances, and icons that you create.
 - Categories that you create.
-- Ledger entries (income, expenses, transfers, dues) that you record.
+- Ledger entries (income, expenses, transfers, dues) that you record,
+  with any notes you add.
 - Bill, recurring-income, and transfer templates that you create.
 - Goal targets and contributions that you record.
 - Monthly budget limits that you set.
-- Your chosen theme (light, dark, system) and number-format preferences.
+- Your chosen theme, entry style and number-format preferences.
 - A flag indicating whether you've completed the welcome flow.
 - Per-feature flags marking which assisted-tutorial tips you've already
   seen.
-- If you enable encrypted backups, the backup passphrase you set,
-  stored in Android `SharedPreferences` so the same device can produce
-  silent backups without re-prompting. This passphrase never leaves
-  your device.
+- If you make encrypted backups, the backup password you set, so the
+  same device can back up again without asking. It is encrypted with a
+  key held by the Android Keystore and never leaves your device.
+
+Kovira opts out of Android's automatic cloud backup and phone-to-phone
+transfer. Moving to another phone needs a Kovira backup, which you make
+yourself.
 
 This data is not transmitted anywhere. Other apps cannot read it. If
 you uninstall Kovira, Android removes this data along with the app.
@@ -101,8 +107,8 @@ purpose.
 | Permission | Used for | When requested |
 |---|---|---|
 | `INTERNET` | Uploading or downloading the encrypted backup to/from your Google Drive | At install time (declared in manifest); only used after you tap the Drive backup option |
-| `POST_NOTIFICATIONS` | Showing reminders for recurring income, recurring transfers, and bills you set up | First time you create or schedule a reminder |
-| `SCHEDULE_EXACT_ALARM` | Firing those reminders on the exact day you chose | When the first reminder is scheduled; falls back to inexact alarms if not granted |
+| `POST_NOTIFICATIONS` | Showing reminders for recurring income and transfers, and notices about automatic bills you set up | First time you create or schedule a reminder |
+| `RECEIVE_BOOT_COMPLETED` | Putting your reminders back after the phone restarts, since Android clears them | At install time (declared in manifest) |
 
 You can deny or revoke any of these from Android **Settings → Apps →
 Kovira → Permissions** at any time. The app continues to function for
@@ -111,6 +117,11 @@ notifications disables reminders only).
 
 ## Encryption
 
+Your ledger is encrypted on the phone with **SQLCipher** (AES-256). The
+key is random, unique to your install, and protected by the Android
+Keystore. This protects the ledger file if it is copied off the phone. It
+does not protect against someone who is using your unlocked phone.
+
 Backups created by Kovira are encrypted on-device before any upload or
 file write:
 
@@ -118,8 +129,6 @@ file write:
 - **Key derivation:** PBKDF2-HMAC-SHA256, 100,000 iterations
 - **Salt:** 16 random bytes per backup, generated with a CSPRNG
 - **IV:** 16 random bytes per backup, generated with a CSPRNG
-- **Authentication:** envelope JSON includes the format version and
-  parameters; decryption fails fast on tamper
 
 The same passphrase reproduces the AES key on any device, which is what
 makes backups portable across phones and reinstalls. **If you lose the
@@ -158,8 +167,14 @@ you opt into the Drive backup feature. Specifically:
 - **Google Drive API** (Google LLC) — for uploading and downloading the
   encrypted backup file to/from your own Drive. Same policy applies.
 
-Kovira does not use any other third-party SDKs, APIs, advertising
-networks, analytics services, or attribution services.
+The Google Play version also asks **Google Play** whether an update is
+available when it starts, using Google's in-app update library.
+
+Kovira does not use any advertising networks, analytics services, or
+attribution services.
+
+If you choose "Write email" or "Request a theme", Kovira opens your own
+email app with a message to us. Nothing is sent unless you send it.
 
 ## International data transfers
 
@@ -181,8 +196,8 @@ update constitutes acceptance of the revised policy.
 
 For privacy questions or concerns about this policy:
 
-**Email:** glosper.dev@gmail.com
-**Repository:** <https://github.com/Thypsos/Kovira>
+**Email:** comms@glosperstudio.com
+**Repository:** <https://github.com/Glospers/Kovira>
 
 If your concern is urgent or relates to a security vulnerability,
 please include "SECURITY" in the email subject line.

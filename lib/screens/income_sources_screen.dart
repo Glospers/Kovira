@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import '../theme/accents.dart';
+import '../widgets/form_dialog.dart';
+import '../widgets/receive_income_dialog.dart';
 import '../widgets/app_bar_icon_button.dart';
 import 'package:intl/intl.dart';
 import '../data/database_helper.dart';
@@ -182,11 +185,22 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
     int selectedColor = existing?.color ?? _sourceColors[0];
     final isNew = existing == null;
     String? nameError;
+    final draft = _IncomeDraft();
+    final withIncome = isNew && usesOnePageForms;
+    bool addIncome = false;
+    final sourceKey = GlobalKey();
+    final incomeKey = GlobalKey();
 
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
+        builder: (ctx, setDlg) => FormDialog(
+          sections: [
+            if (withIncome) ...[
+              FormSection('Income source', key: sourceKey),
+              FormSection('Recurring income', key: incomeKey, done: addIncome),
+            ],
+          ],
           insetPadding: TutorialService.instance.dialogInsetsFor(
             TutorialIds.acctDialogFields,
           ),
@@ -201,12 +215,29 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
             child: TutorialFireOnMount(
               messageId: TutorialIds.acctDialogFields,
               pendingDialogKey: 'account',
+              onExplained: () async {
+                final target = incomeKey.currentContext;
+                if (target == null) return;
+                await Scrollable.ensureVisible(
+                  target,
+                  alignment: 0.5,
+                  duration: const Duration(milliseconds: 260),
+                );
+                if (!ctx.mounted) return;
+                await TutorialService.instance.show(
+                  ctx,
+                  TutorialIds.learnSourceDialogIncome,
+                  force: true,
+                  forced: false,
+                );
+              },
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     TutorialTarget(
+                      key: sourceKey,
                       id: TutorialTargetIds.acctDialogName,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -217,15 +248,14 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
                                 value: selectedIcon,
                                 tint: Color(selectedColor),
                                 palette: accountIconPalette,
-                                onPicked: (e) =>
-                                    setDlg(() => selectedIcon = e),
+                                onPicked: (e) => setDlg(() => selectedIcon = e),
                               ),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: TextField(
                                   controller: nameCtrl,
                                   focusNode: nameFocus,
-                                  autofocus: isNew,
+                                  autofocus: isNew && !withIncome,
                                   style: const TextStyle(fontSize: 17),
                                   textCapitalization: TextCapitalization.words,
                                   textInputAction: TextInputAction.next,
@@ -352,6 +382,33 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
                           )
                           .toList(),
                     ),
+                    if (withIncome) ...[
+                      const SizedBox(height: 16),
+                      const Divider(),
+                      TutorialTarget(
+                        key: incomeKey,
+                        id: TutorialTargetIds.sourceAddIncome,
+                        child: SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Add recurring income'),
+                          subtitle: const Text(
+                            'A one-tap button to receive money here',
+                          ),
+                          value: addIncome,
+                          onChanged: (v) => setDlg(() => addIncome = v),
+                        ),
+                      ),
+                      if (addIncome) ...[
+                        const SizedBox(height: 8),
+                        ..._incomeButtonFields(
+                          ctx,
+                          setDlg,
+                          draft,
+                          selectedIcon.isEmpty ? '💰' : selectedIcon,
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                    ],
                   ],
                 ),
               ),
@@ -371,6 +428,7 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
                   nameFocus.requestFocus();
                   return;
                 }
+                if (addIncome && !draft.check(setDlg)) return;
                 Navigator.pop(ctx, true);
               },
               child: const Text('Save'),
@@ -390,12 +448,20 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
       );
       if (!mounted) return;
 
-      await _offerIncomeButton(
-        srcId: srcId,
-        accountName: nameCtrl.text.trim(),
-        accountIcon: selectedIcon.isEmpty ? '💰' : selectedIcon,
-        accountColor: selectedColor,
-      );
+      if (!withIncome) {
+        await _offerIncomeButton(
+          srcId: srcId,
+          accountName: nameCtrl.text.trim(),
+          accountIcon: selectedIcon.isEmpty ? '💰' : selectedIcon,
+          accountColor: selectedColor,
+        );
+      } else if (addIncome) {
+        await _createIncomeButton(
+          draft,
+          srcId: srcId,
+          accountName: nameCtrl.text.trim(),
+        );
+      }
       if (!mounted) return;
       if (wasFirstAccount) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -420,17 +486,8 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
     required String accountIcon,
     required int accountColor,
   }) async {
-    final nameCtrl = TextEditingController();
-    final amountCtrl = TextEditingController();
-    final nameFocus = FocusNode();
-    final amountFocus = FocusNode();
-    bool isFixed = true;
-    int? reminderDay;
+    final draft = _IncomeDraft();
     bool skipEntirely = false;
-
-    String selIcon = '';
-    String? nameError;
-    String? amountError;
 
     await showDialog<void>(
       context: context,
@@ -496,259 +553,7 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
                     ),
                     const SizedBox(height: 14),
 
-                    TutorialTarget(
-                      id: TutorialTargetIds.incomeDialogName,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              EmojiPickerButton(
-                                value: selIcon,
-                                tint: Colors.teal,
-                                palette: incomeIconPalette,
-                                onPicked: (e) => setDlg(() => selIcon = e),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: TextField(
-                                  controller: nameCtrl,
-                                  focusNode: nameFocus,
-                                  textCapitalization: TextCapitalization.words,
-                                  textInputAction: isFixed
-                                      ? TextInputAction.next
-                                      : TextInputAction.done,
-                                  onChanged: (_) => setDlg(() {}),
-                                  onSubmitted: (_) {
-                                    if (isFixed) {
-                                      amountFocus.requestFocus();
-                                    } else {
-                                      FocusScope.of(ctx).unfocus();
-                                    }
-                                  },
-                                  decoration: InputDecoration(
-                                    labelText: 'Button name',
-                                    hintText: 'e.g. Salary, Rent Income',
-                                    errorText: nameError,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          InlineEmojiPalette(
-                            palette: incomeIconPalette,
-                            selected: selIcon,
-                            tint: Colors.teal,
-                            onPicked: (e) => setDlg(() => selIcon = e),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    if (incomeButtonSuggestionsFor(accountIcon).isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        'Quick names for $accountIcon:',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Theme.of(
-                            ctx,
-                          ).colorScheme.onSurface.withValues(alpha: 0.7),
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: incomeButtonSuggestionsFor(accountIcon)
-                            .map(
-                              (s) => GestureDetector(
-                                onTap: () {
-                                  setDlg(() => nameCtrl.text = s);
-                                  if (isFixed) {
-                                    WidgetsBinding.instance
-                                        .addPostFrameCallback((_) {
-                                          amountFocus.requestFocus();
-                                        });
-                                  }
-                                },
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Theme.of(ctx)
-                                        .colorScheme
-                                        .primaryContainer
-                                        .withValues(alpha: 0.5),
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(
-                                      color: Theme.of(ctx).colorScheme.primary
-                                          .withValues(alpha: 0.5),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        s,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w500,
-                                          color: Theme.of(
-                                            ctx,
-                                          ).colorScheme.onPrimaryContainer,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Icon(
-                                        Icons.arrow_forward,
-                                        size: 12,
-                                        color: Theme.of(
-                                          ctx,
-                                        ).colorScheme.primary,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            )
-                            .toList(),
-                      ),
-                    ],
-                    const SizedBox(height: 14),
-
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _TypeBtn(
-                            label: 'Fixed\namount',
-                            icon: Icons.lock_outline,
-                            selected: isFixed,
-                            onTap: () => setDlg(() => isFixed = true),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _TypeBtn(
-                            label: 'Variable\n(ask each time)',
-                            icon: Icons.edit_outlined,
-                            selected: !isFixed,
-                            onTap: () => setDlg(() => isFixed = false),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (isFixed) ...[
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: amountCtrl,
-                        focusNode: amountFocus,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          signed: false,
-                          decimal: true,
-                        ),
-                        inputFormatters: [MoneyInputFormatter()],
-                        textInputAction: TextInputAction.done,
-                        onSubmitted: (_) => FocusScope.of(ctx).unfocus(),
-                        decoration: InputDecoration(
-                          labelText: 'Amount',
-                          prefixIcon: amountPrefixIcon(ctx),
-                          errorText: amountError,
-                        ),
-                      ),
-                    ],
-
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        const Icon(Icons.notifications_outlined, size: 20),
-                        const SizedBox(width: 8),
-                        const Expanded(
-                          child: Text(
-                            'Monthly reminder',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                        if (reminderDay != null)
-                          TextButton(
-                            onPressed: () => setDlg(() => reminderDay = null),
-                            child: Text(
-                              'Day $reminderDay · clear',
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Pick the day you usually receive this (optional):',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Theme.of(
-                          ctx,
-                        ).colorScheme.onSurface.withValues(alpha: 0.6),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      height: 42,
-                      child: ListView.builder(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: 28,
-                        itemBuilder: (_, i) {
-                          final day = i + 1;
-                          final sel = reminderDay == day;
-                          return GestureDetector(
-                            onTap: () =>
-                                setDlg(() => reminderDay = sel ? null : day),
-                            child: Container(
-                              width: 38,
-                              height: 38,
-                              margin: const EdgeInsets.only(right: 6),
-                              decoration: BoxDecoration(
-                                color: sel
-                                    ? Theme.of(ctx).colorScheme.primary
-                                    : Theme.of(
-                                        ctx,
-                                      ).colorScheme.surfaceContainerHighest,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                '$day',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: sel
-                                      ? FontWeight.bold
-                                      : FontWeight.normal,
-                                  color: sel
-                                      ? Theme.of(ctx).colorScheme.onPrimary
-                                      : Theme.of(ctx).colorScheme.onSurface,
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    if (reminderDay != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(
-                          "You'll be reminded on day $reminderDay each month.",
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Theme.of(ctx).colorScheme.primary,
-                          ),
-                        ),
-                      ),
+                    ..._incomeButtonFields(ctx, setDlg, draft, accountIcon),
                   ],
                 ),
               ),
@@ -764,22 +569,7 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
             ),
             ElevatedButton(
               onPressed: () {
-                final name = nameCtrl.text.trim();
-                final amt = parseCents(amountCtrl.text) ?? 0;
-                setDlg(() {
-                  nameError = name.isEmpty ? 'Name the recurring income' : null;
-                  amountError = (isFixed && amt <= 0)
-                      ? 'Enter an amount'
-                      : null;
-                });
-                if (nameError != null) {
-                  nameFocus.requestFocus();
-                  return;
-                }
-                if (amountError != null) {
-                  amountFocus.requestFocus();
-                  return;
-                }
+                if (!draft.check(setDlg)) return;
                 Navigator.pop(ctx);
               },
               child: const Text('Create'),
@@ -790,19 +580,27 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
     );
 
     if (skipEntirely) return;
-    final btnName = nameCtrl.text.trim().isEmpty
+    await _createIncomeButton(draft, srcId: srcId, accountName: accountName);
+  }
+
+  Future<void> _createIncomeButton(
+    _IncomeDraft draft, {
+    required int srcId,
+    required String accountName,
+  }) async {
+    final btnName = draft.nameCtrl.text.trim().isEmpty
         ? accountName
-        : nameCtrl.text.trim();
+        : draft.nameCtrl.text.trim();
     final template = IncomeTemplate(
       name: btnName,
-      icon: selIcon.isEmpty ? '💰' : selIcon,
+      icon: draft.selIcon.isEmpty ? '💰' : draft.selIcon,
       sourceId: srcId,
-      amount: isFixed ? (parseCents(amountCtrl.text) ?? 0) : 0,
-      isFixed: isFixed,
-      reminderDay: reminderDay,
+      amount: draft.isFixed ? (parseCents(draft.amountCtrl.text) ?? 0) : 0,
+      isFixed: draft.isFixed,
+      reminderDay: draft.reminderDay,
     );
     final tmplId = await DatabaseHelper.instance.addIncomeTemplate(template);
-    if (reminderDay != null) {
+    if (draft.reminderDay != null) {
       await Future<void>.delayed(const Duration(milliseconds: 300));
       if (mounted) await ensureNotifPermission(context);
       await NotificationService.instance.scheduleIncomeReminder(
@@ -819,6 +617,250 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
     }
   }
 
+  List<Widget> _incomeButtonFields(
+    BuildContext ctx,
+    StateSetter setDlg,
+    _IncomeDraft draft,
+    String accountIcon,
+  ) => [
+    TutorialTarget(
+      id: TutorialTargetIds.incomeDialogName,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              EmojiPickerButton(
+                value: draft.selIcon,
+                tint: Accents.teal,
+                palette: incomeIconPalette,
+                onPicked: (e) => setDlg(() => draft.selIcon = e),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: draft.nameCtrl,
+                  focusNode: draft.nameFocus,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: draft.isFixed
+                      ? TextInputAction.next
+                      : TextInputAction.done,
+                  onChanged: (_) => setDlg(() {}),
+                  onSubmitted: (_) {
+                    if (draft.isFixed) {
+                      draft.amountFocus.requestFocus();
+                    } else {
+                      FocusScope.of(ctx).unfocus();
+                    }
+                  },
+                  decoration: InputDecoration(
+                    labelText: 'Button name',
+                    hintText: 'e.g. Salary, Rent Income',
+                    errorText: draft.nameError,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          InlineEmojiPalette(
+            palette: incomeIconPalette,
+            selected: draft.selIcon,
+            tint: Accents.teal,
+            onPicked: (e) => setDlg(() => draft.selIcon = e),
+          ),
+        ],
+      ),
+    ),
+
+    if (incomeButtonSuggestionsFor(accountIcon).isNotEmpty) ...[
+      const SizedBox(height: 8),
+      Text(
+        'Quick names for $accountIcon:',
+        style: TextStyle(
+          fontSize: 12,
+          color: Theme.of(ctx).colorScheme.onSurface.withValues(alpha: 0.7),
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+      const SizedBox(height: 4),
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: incomeButtonSuggestionsFor(accountIcon)
+            .map(
+              (s) => GestureDetector(
+                onTap: () {
+                  setDlg(() => draft.nameCtrl.text = s);
+                  if (draft.isFixed) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      draft.amountFocus.requestFocus();
+                    });
+                  }
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Theme.of(
+                      ctx,
+                    ).colorScheme.primaryContainer.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: Theme.of(
+                        ctx,
+                      ).colorScheme.primary.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        s,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: Theme.of(ctx).colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.arrow_forward,
+                        size: 12,
+                        color: Theme.of(ctx).colorScheme.primary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+            .toList(),
+      ),
+    ],
+    const SizedBox(height: 14),
+
+    Row(
+      children: [
+        Expanded(
+          child: _TypeBtn(
+            label: 'Fixed\namount',
+            icon: Icons.lock_outline,
+            selected: draft.isFixed,
+            onTap: () => setDlg(() => draft.isFixed = true),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _TypeBtn(
+            label: 'Variable\n(ask each time)',
+            icon: Icons.edit_outlined,
+            selected: !draft.isFixed,
+            onTap: () => setDlg(() => draft.isFixed = false),
+          ),
+        ),
+      ],
+    ),
+    if (draft.isFixed) ...[
+      const SizedBox(height: 12),
+      TextField(
+        controller: draft.amountCtrl,
+        focusNode: draft.amountFocus,
+        keyboardType: const TextInputType.numberWithOptions(
+          signed: false,
+          decimal: true,
+        ),
+        inputFormatters: [MoneyInputFormatter()],
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => FocusScope.of(ctx).unfocus(),
+        decoration: InputDecoration(
+          labelText: 'Amount',
+          prefixIcon: amountPrefixIcon(ctx),
+          errorText: draft.amountError,
+        ),
+      ),
+    ],
+
+    const SizedBox(height: 14),
+    Row(
+      children: [
+        const Icon(Icons.notifications_outlined, size: 20),
+        const SizedBox(width: 8),
+        const Expanded(
+          child: Text(
+            'Monthly reminder',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+          ),
+        ),
+        if (draft.reminderDay != null)
+          TextButton(
+            onPressed: () => setDlg(() => draft.reminderDay = null),
+            child: Text(
+              'Day ${draft.reminderDay} · clear',
+              style: const TextStyle(fontSize: 13),
+            ),
+          ),
+      ],
+    ),
+    const SizedBox(height: 4),
+    Text(
+      'Pick the day you usually receive this (optional):',
+      style: TextStyle(
+        fontSize: 12,
+        color: Theme.of(ctx).colorScheme.onSurface.withValues(alpha: 0.6),
+      ),
+    ),
+    const SizedBox(height: 8),
+    SizedBox(
+      height: 42,
+      child: ListView.builder(
+        scrollDirection: Axis.horizontal,
+        itemCount: 28,
+        itemBuilder: (_, i) {
+          final day = i + 1;
+          final sel = draft.reminderDay == day;
+          return GestureDetector(
+            onTap: () => setDlg(() => draft.reminderDay = sel ? null : day),
+            child: Container(
+              width: 38,
+              height: 38,
+              margin: const EdgeInsets.only(right: 6),
+              decoration: BoxDecoration(
+                color: sel
+                    ? Theme.of(ctx).colorScheme.primary
+                    : Theme.of(ctx).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                '$day',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: sel ? FontWeight.bold : FontWeight.normal,
+                  color: sel
+                      ? Theme.of(ctx).colorScheme.onPrimary
+                      : Theme.of(ctx).colorScheme.onSurface,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    ),
+    if (draft.reminderDay != null)
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(
+          "You'll be reminded on day ${draft.reminderDay} each month.",
+          style: TextStyle(
+            fontSize: 12,
+            color: Theme.of(ctx).colorScheme.primary,
+          ),
+        ),
+      ),
+  ];
+
   Future<void> _adjustBalance(IncomeSource s) async {
     final formKey = GlobalKey<FormState>();
     var balance = s.balance;
@@ -830,7 +872,8 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
         removeBottom: true,
         child: Dialog(
           alignment: const Alignment(0, -0.30),
-          insetPadding: MediaQuery.viewPaddingOf(dlgCtx) +
+          insetPadding:
+              MediaQuery.viewPaddingOf(dlgCtx) +
               const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
           child: SizedBox(
             width: 320,
@@ -857,11 +900,15 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
                           decimal: true,
                           signed: true,
                         ),
-                        inputFormatters: [MoneyInputFormatter(allowNegative: true)],
-                        validator: (text) => parseCents(text, allowNegative: true) == null
+                        inputFormatters: [
+                          MoneyInputFormatter(allowNegative: true),
+                        ],
+                        validator: (text) =>
+                            parseCents(text, allowNegative: true) == null
                             ? 'Enter a valid balance'
                             : null,
-                        onSaved: (text) => balance = parseCents(text, allowNegative: true)!,
+                        onSaved: (text) =>
+                            balance = parseCents(text, allowNegative: true)!,
                         style: const TextStyle(fontSize: 18),
                         autofocus: true,
                         decoration: InputDecoration(
@@ -927,8 +974,8 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
+              backgroundColor: Accents.red,
+              foregroundColor: Accents.onAccent,
             ),
             child: const Text('Remove'),
           ),
@@ -1008,7 +1055,7 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
               .firstOrNull;
           final acctIcon = selSrc?.icon ?? '💵';
 
-          return AlertDialog(
+          return FormDialog(
             title: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1024,8 +1071,8 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(
                       sourceError!,
-                      style: const TextStyle(
-                        color: Colors.red,
+                      style: TextStyle(
+                        color: Accents.red,
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
                       ),
@@ -1079,7 +1126,7 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
                       children: [
                         EmojiPickerButton(
                           value: selIcon,
-                          tint: Colors.teal,
+                          tint: Accents.teal,
                           palette: incomeIconPalette,
                           onPicked: (e) => setDlg(() => selIcon = e),
                         ),
@@ -1432,59 +1479,13 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
   }
 
   Future<void> _receiveIncome(IncomeTemplate t) async {
-    int amount = t.amount;
+    var amount = t.amount;
+    var note = '';
     if (!t.isFixed) {
-      final ctrl = TextEditingController();
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (dlgCtx) => AlertDialog(
-          scrollable: true,
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 40,
-            vertical: 24,
-          ),
-          title: Center(
-            child: Text(
-              '${t.icon} ${t.name}',
-              style: const TextStyle(fontSize: 20),
-            ),
-          ),
-          content: SizedBox(
-            width: 240,
-            child: TextField(
-              controller: ctrl,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              inputFormatters: [MoneyInputFormatter()],
-              autofocus: true,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => Navigator.pop(dlgCtx, true),
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-              textAlign: TextAlign.center,
-              decoration: InputDecoration(
-                hintText: 'Amount',
-                prefixIcon: amountPrefixIcon(dlgCtx, fontSize: 22),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dlgCtx, false),
-              child: const Text('Cancel', style: TextStyle(fontSize: 16)),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(dlgCtx, true),
-              child: const Text('Receive', style: TextStyle(fontSize: 16)),
-            ),
-          ],
-        ),
-      );
-      if (ok != true) return;
-      amount = parseCents(ctrl.text) ?? 0;
+      final received = await showReceiveIncomeDialog(context, t);
+      if (received == null) return;
+      amount = received.amount;
+      note = received.note;
     }
     if (amount <= 0) {
       if (!mounted) return;
@@ -1501,6 +1502,7 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
         amount: amount,
         name: t.name,
         date: DateTime.now(),
+        note: note,
       ),
     );
     if (!mounted) return;
@@ -1513,19 +1515,19 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.red.withValues(alpha: 0.10),
+        color: Accents.red.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.red.withValues(alpha: 0.35)),
+        border: Border.all(color: Accents.red.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline, color: Colors.red, size: 16),
+          Icon(Icons.error_outline, color: Accents.red, size: 16),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
               msg,
-              style: const TextStyle(
-                color: Colors.red,
+              style: TextStyle(
+                color: Accents.red,
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
               ),
@@ -1654,7 +1656,7 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
     if (activeSources.length < 2) {
       if (!mounted) return;
       final cs = Theme.of(context).colorScheme;
-      const orange = Colors.orange;
+      final orange = Accents.orange;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: Colors.transparent,
@@ -1673,9 +1675,9 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.swap_horiz, size: 16, color: orange),
+                  Icon(Icons.swap_horiz, size: 16, color: orange),
                   const SizedBox(width: 8),
-                  const Text(
+                  Text(
                     'You need at least two income sources',
                     style: TextStyle(
                       color: orange,
@@ -1733,7 +1735,7 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
           final toSrc = activeSources.where((s) => s.id == toId).firstOrNull;
           final toOptions = activeSources.where((s) => s.id != fromId).toList();
 
-          return AlertDialog(
+          return FormDialog(
             title: Center(
               child: Text(
                 existing == null ? 'New Transfer' : 'Edit Transfer',
@@ -2384,8 +2386,8 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
             PulsingGlowIcon(
               icon: Icons.account_balance_wallet_outlined,
               size: 22,
-              color: Colors.green,
-              glowColor: Colors.green,
+              color: Accents.green,
+              glowColor: Accents.green,
               maxBlur: 10,
               minOpacity: 0.10,
               maxOpacity: 0.40,
@@ -2431,8 +2433,8 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
 
               final bg = isDark
                   ? cs.primaryContainer
-                  : Color.lerp(Colors.green, Colors.white, 0.20)!;
-              final fg = isDark ? cs.onPrimaryContainer : Colors.white;
+                  : Color.lerp(Accents.green, Colors.white, 0.20)!;
+              final fg = isDark ? cs.onPrimaryContainer : Accents.onAccent;
               return Container(
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.symmetric(
@@ -2595,7 +2597,7 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
           id: TutorialTargetIds.accountsAddBtn,
           child: BigActionButton(
             icon: Icons.account_balance_wallet_outlined,
-            tint: Colors.green,
+            tint: Accents.green,
             tooltip: 'Add income source · swipe up for menu',
             onTap: () => _addOrEditAccount(),
             onSwipeUp: () =>
@@ -2657,16 +2659,16 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
                   String sign;
                   switch (e.type) {
                     case 'income':
-                      tint = Colors.green;
+                      tint = Accents.green;
                       sign = '+';
                       break;
                     case 'expense':
-                      tint = Colors.red;
+                      tint = Accents.red;
                       sign = '−';
                       break;
                     case 'transfer':
                     default:
-                      tint = Colors.blue;
+                      tint = Accents.blue;
                       sign = '';
                       break;
                   }
@@ -2741,7 +2743,7 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
     bool isFirst = false,
   }) {
     final diff = s.balance - s.monthlyStart;
-    final diffColor = diff >= 0 ? Colors.green : Colors.red;
+    final diffColor = diff >= 0 ? Accents.green : Accents.red;
     final diffSign = diff >= 0 ? '+' : '';
 
     final isExpanded = _expandedId == s.id;
@@ -2806,14 +2808,14 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
                         onTap: () => Navigator.pop(context, 'adjust'),
                       ),
                       ListTile(
-                        leading: const Icon(
+                        leading: Icon(
                           Icons.delete_outline,
-                          color: Colors.red,
+                          color: Accents.red,
                           size: 24,
                         ),
-                        title: const Text(
+                        title: Text(
                           'Remove',
-                          style: TextStyle(color: Colors.red, fontSize: 17),
+                          style: TextStyle(color: Accents.red, fontSize: 17),
                         ),
                         onTap: () => Navigator.pop(context, 'remove'),
                       ),
@@ -2928,19 +2930,19 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
                           _FeatureStateIcon(
                             icon: Icons.flash_on,
                             active: true,
-                            activeColor: Colors.green,
+                            activeColor: Accents.green,
                           ),
                           const SizedBox(width: 4),
                           _FeatureStateIcon(
                             icon: Icons.sync,
                             active: hasIncome,
-                            activeColor: Colors.teal,
+                            activeColor: Accents.teal,
                           ),
                           const SizedBox(width: 4),
                           _FeatureStateIcon(
                             icon: Icons.swap_horiz,
                             active: hasTransfer,
-                            activeColor: Colors.blue,
+                            activeColor: Accents.blue,
                           ),
                         ],
                       ),
@@ -2986,19 +2988,19 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
                                 _CreateChip(
                                   icon: Icons.flash_on,
                                   label: 'Quick add money',
-                                  color: Colors.green,
+                                  color: Accents.green,
                                   onTap: () => _quickAddMoney(s),
                                 ),
                                 _CreateChip(
                                   icon: Icons.sync,
                                   label: 'New recurring income',
-                                  color: Colors.teal,
+                                  color: Accents.teal,
                                   onTap: () => _addOrEditTemplateForAccount(s),
                                 ),
                                 _CreateChip(
                                   icon: Icons.swap_horiz,
                                   label: 'New transfer',
-                                  color: Colors.blue,
+                                  color: Accents.blue,
                                   onTap: () => _addOrEditTransferTemplate(
                                     lockedFromId: s.id,
                                   ),
@@ -3062,8 +3064,8 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
   Widget _buildIncomeTemplateTile(IncomeTemplate t, ColorScheme cs) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tileBg = isDark
-        ? Color.lerp(Colors.green, cs.surface, 0.78)!
-        : Color.lerp(Colors.green, cs.surface, 0.88)!;
+        ? Color.lerp(Accents.green, cs.surface, 0.78)!
+        : Color.lerp(Accents.green, cs.surface, 0.88)!;
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       child: Material(
@@ -3084,11 +3086,7 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
                       onTap: () => Navigator.pop(context, 'edit'),
                     ),
                     ListTile(
-                      leading: const Icon(
-                        Icons.delete,
-                        color: Colors.red,
-                        size: 24,
-                      ),
+                      leading: Icon(Icons.delete, color: Accents.red, size: 24),
                       title: const Text(
                         'Delete',
                         style: TextStyle(fontSize: 17),
@@ -3141,13 +3139,13 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.green,
+                    color: Accents.green,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     t.isFixed ? 'Receive' : 'Enter',
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: Accents.onAccent,
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
                     ),
@@ -3170,8 +3168,8 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
     final toSrc = _srcOf(t.toSourceId);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tileBg = isDark
-        ? Color.lerp(Colors.blue, cs.surface, 0.78)!
-        : Color.lerp(Colors.blue, cs.surface, 0.88)!;
+        ? Color.lerp(Accents.blue, cs.surface, 0.78)!
+        : Color.lerp(Accents.blue, cs.surface, 0.88)!;
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       child: Material(
@@ -3192,11 +3190,7 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
                       onTap: () => Navigator.pop(context, 'edit'),
                     ),
                     ListTile(
-                      leading: const Icon(
-                        Icons.delete,
-                        color: Colors.red,
-                        size: 24,
-                      ),
+                      leading: Icon(Icons.delete, color: Accents.red, size: 24),
                       title: const Text(
                         'Delete',
                         style: TextStyle(fontSize: 17),
@@ -3268,13 +3262,13 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.blue,
+                    color: Accents.blue,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     t.isFixed ? 'Send' : 'Enter',
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: Accents.onAccent,
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
                     ),
@@ -3633,5 +3627,36 @@ class _CadenceReminderPicker extends StatelessWidget {
           ),
       ],
     );
+  }
+}
+
+/// What has been typed so far for a recurring income button.
+class _IncomeDraft {
+  final nameCtrl = TextEditingController();
+  final amountCtrl = TextEditingController();
+  final nameFocus = FocusNode();
+  final amountFocus = FocusNode();
+  bool isFixed = true;
+  int? reminderDay;
+  String selIcon = '';
+  String? nameError;
+  String? amountError;
+
+  /// Points at the first thing missing. Returns true when it can be saved.
+  bool check(StateSetter update) {
+    update(() {
+      nameError = nameCtrl.text.trim().isEmpty
+          ? 'Name the recurring income'
+          : null;
+      amountError = isFixed && (parseCents(amountCtrl.text) ?? 0) <= 0
+          ? 'Enter an amount'
+          : null;
+    });
+    if (nameError != null) {
+      nameFocus.requestFocus();
+    } else if (amountError != null) {
+      amountFocus.requestFocus();
+    }
+    return nameError == null && amountError == null;
   }
 }

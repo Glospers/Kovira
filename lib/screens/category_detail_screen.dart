@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/accents.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/database_helper.dart';
@@ -108,22 +109,22 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
     final over = spent > budget;
     final near = !over && ratio >= 0.85;
     final fillColor = over
-        ? Colors.red.shade700
-        : (near ? Colors.orange.shade700 : Colors.green.shade600);
+        ? Accents.red.shade700
+        : (near ? Accents.orange.shade700 : Accents.green.shade600);
     final remaining = budget - spent;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
-            Icon(Icons.savings_outlined, size: 14, color: Colors.red.shade400),
+            Icon(Icons.savings_outlined, size: 14, color: Accents.red.shade400),
             const SizedBox(width: 4),
             Text(
               'Monthly budget · ${formatMoney(budget)}',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: Colors.red.shade400,
+                color: Accents.red.shade400,
               ),
             ),
             const Spacer(),
@@ -146,7 +147,7 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
                   height: 8,
                   width: c.maxWidth,
                   decoration: BoxDecoration(
-                    color: Colors.red.withValues(alpha: 0.12),
+                    color: Accents.red.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),
@@ -530,10 +531,10 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
             ),
           Expanded(
             child: entries.isEmpty
-                ? const Center(
+                ? Center(
                     child: Text(
                       'No entries',
-                      style: TextStyle(color: Colors.grey, fontSize: 16),
+                      style: TextStyle(color: Accents.grey, fontSize: 16),
                     ),
                   )
                 : ListView.builder(
@@ -575,7 +576,7 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
                             fontSize: 13,
                             color: partial
                                 ? DueColors.partialText(context)
-                                : Colors.grey,
+                                : Accents.grey,
                           ),
                         ),
                         trailing: Row(
@@ -586,7 +587,7 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
                               style: TextStyle(
                                 fontWeight: FontWeight.w500,
                                 fontSize: 17,
-                                color: partial ? DueColors.partialText(context) : Colors.red,
+                                color: partial ? DueColors.partialText(context) : Accents.red,
                               ),
                             ),
                             if (hasDueHistory)

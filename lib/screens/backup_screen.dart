@@ -1,7 +1,7 @@
-import 'dart:io';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../theme/accents.dart';
 import '../data/backup_service.dart';
+import '../data/database_helper.dart';
 import '../widgets/live_icon.dart';
 
 class BackupScreen extends StatefulWidget {
@@ -69,10 +69,13 @@ class _BackupScreenState extends State<BackupScreen> {
   }
 
   Future<void> _importFile() async {
-    final result = await FilePicker.platform.pickFiles(type: FileType.any);
-    if (result == null || result.files.single.path == null) return;
-    final raw = await File(result.files.single.path!).readAsString();
-    if (!mounted) return;
+    final bytes = await BackupService.instance.pickFile(context);
+    if (bytes == null || !mounted) return;
+    final raw = BackupService.readBackup(bytes);
+    if (raw == null) {
+      await BackupService.instance.showNotABackup(context);
+      return;
+    }
     final confirm = await BackupService.instance.confirmRestore(context);
     if (!confirm || !mounted) return;
     final ok = await BackupService.instance.importFromRaw(context, raw);
@@ -91,21 +94,21 @@ class _BackupScreenState extends State<BackupScreen> {
               decoration: BoxDecoration(
                 color: cs.surface,
                 borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: Colors.green, width: 1.5),
+                border: Border.all(color: Accents.green, width: 1.5),
               ),
-              child: const Row(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     Icons.download_done_outlined,
                     size: 16,
-                    color: Colors.green,
+                    color: Accents.green,
                   ),
                   SizedBox(width: 8),
                   Text(
                     'Restored from backup file',
                     style: TextStyle(
-                      color: Colors.green,
+                      color: Accents.green,
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
                     ),
@@ -130,17 +133,17 @@ class _BackupScreenState extends State<BackupScreen> {
         leading: InkWell(
           onTap: () => Navigator.of(context).pop(),
           borderRadius: BorderRadius.circular(20),
-          child: const Padding(
+          child: Padding(
             padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.arrow_back, size: 20, color: Colors.white),
+                Icon(Icons.arrow_back, size: 20),
                 SizedBox(width: 2),
                 SpinningIcon(
                   icon: Icons.settings_outlined,
                   size: 18,
-                  color: Colors.white,
+
                   period: Duration(seconds: 18),
                 ),
               ],
@@ -149,12 +152,12 @@ class _BackupScreenState extends State<BackupScreen> {
         ),
         title: Row(
           mainAxisSize: MainAxisSize.min,
-          children: const [
+          children: [
             PulsingGlowIcon(
               icon: Icons.backup_outlined,
               size: 22,
-              color: Colors.indigo,
-              glowColor: Colors.indigo,
+              color: Accents.indigo,
+              glowColor: Accents.indigo,
               maxBlur: 10,
               minOpacity: 0.10,
               maxOpacity: 0.40,
@@ -178,6 +181,18 @@ class _BackupScreenState extends State<BackupScreen> {
           _staggered(120, _driveSection(cs)),
           const SizedBox(height: 28),
           _staggered(240, _warningBox(cs)),
+          if (DatabaseHelper.isEncrypted) ...[
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Icon(Icons.verified_user_outlined, color: Accents.green),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text('Your ledger on this phone is encrypted.'),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -197,7 +212,7 @@ class _BackupScreenState extends State<BackupScreen> {
         _sectionHeader(
           cs,
           icon: Icons.lock_outline,
-          iconColor: Colors.green,
+          iconColor: Accents.green,
           title: 'Manual Backup',
         ),
         const SizedBox(height: 6),
@@ -215,8 +230,8 @@ class _BackupScreenState extends State<BackupScreen> {
         _actionTile(
           icon: Icons.upload_file,
           label: 'Export encrypted backup',
-          subtitle: 'Saves .enc file · option to share',
-          color: Colors.green,
+          subtitle: 'Choose where to save it and what to call it',
+          color: Accents.green,
           loading: _loadingBackup,
           onTap: _exportFile,
         ),
@@ -224,8 +239,8 @@ class _BackupScreenState extends State<BackupScreen> {
         _actionTile(
           icon: Icons.download,
           label: 'Restore from backup file',
-          subtitle: 'Pick a .enc backup file',
-          color: Colors.blue,
+          subtitle: 'Pick your backup, whatever its name',
+          color: Accents.blue,
           onTap: _importFile,
         ),
       ],
@@ -239,7 +254,7 @@ class _BackupScreenState extends State<BackupScreen> {
         _sectionHeader(
           cs,
           icon: Icons.cloud_outlined,
-          iconColor: Colors.blue,
+          iconColor: Accents.blue,
           title: 'Google Drive Backup',
         ),
         const SizedBox(height: 6),
@@ -266,7 +281,7 @@ class _BackupScreenState extends State<BackupScreen> {
               icon: Icons.login,
               label: 'Sign in with Google',
               subtitle: 'Connect to enable Drive backup',
-              color: Colors.orange,
+              color: Accents.orange,
               onTap: _signIn,
             ),
         ] else ...[
@@ -276,7 +291,7 @@ class _BackupScreenState extends State<BackupScreen> {
             icon: Icons.cloud_upload,
             label: 'Back up to Drive now',
             subtitle: 'Encrypted · saves as kovira_backup.enc',
-            color: Colors.green,
+            color: Accents.green,
             loading: _loadingBackup,
             onTap: () async {
               setState(() => _loadingBackup = true);
@@ -289,7 +304,7 @@ class _BackupScreenState extends State<BackupScreen> {
             icon: Icons.cloud_download,
             label: 'Restore from Drive',
             subtitle: 'Replaces current data with Drive backup',
-            color: Colors.blue,
+            color: Accents.blue,
             onTap: () => BackupService.instance.restoreFromDrive(context),
           ),
         ],
@@ -300,13 +315,13 @@ class _BackupScreenState extends State<BackupScreen> {
   Widget _signedInPill(ColorScheme cs) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = isDark
-        ? Colors.green.withValues(alpha: 0.12)
-        : Color.lerp(Colors.green, Colors.white, 0.20)!;
+        ? Accents.green.withValues(alpha: 0.12)
+        : Color.lerp(Accents.green, Colors.white, 0.20)!;
     final borderCol = isDark
-        ? Colors.green.withValues(alpha: 0.35)
-        : Color.lerp(Colors.green, Colors.white, 0.05)!;
-    final fg = isDark ? cs.onSurface : Colors.white;
-    final iconColor = isDark ? Colors.green : Colors.white;
+        ? Accents.green.withValues(alpha: 0.35)
+        : Color.lerp(Accents.green, Colors.white, 0.05)!;
+    final fg = isDark ? cs.onSurface : Accents.onAccent;
+    final iconColor = isDark ? Accents.green : Accents.onAccent;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -347,24 +362,20 @@ class _BackupScreenState extends State<BackupScreen> {
       decoration: BoxDecoration(
         color: cs.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.orange, width: 1.5),
+        border: Border.all(color: Accents.orange, width: 1.5),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
-            Icons.warning_amber_rounded,
-            size: 18,
-            color: Colors.orange,
-          ),
+          Icon(Icons.warning_amber_rounded, size: 18, color: Accents.orange),
           const SizedBox(width: 8),
-          const Expanded(
+          Expanded(
             child: Text(
               'Restoring a backup will permanently replace your current '
               'data. Export a backup first if you want to keep it.',
               style: TextStyle(
                 fontSize: 13,
-                color: Colors.orange,
+                color: Accents.orange,
                 fontWeight: FontWeight.w600,
                 height: 1.3,
               ),
@@ -385,7 +396,7 @@ class _BackupScreenState extends State<BackupScreen> {
     final chipBg = isDark
         ? iconColor.withValues(alpha: 0.15)
         : Color.lerp(iconColor, Colors.white, 0.18)!;
-    final chipFg = isDark ? iconColor : Colors.white;
+    final chipFg = isDark ? iconColor : Accents.onAccent;
     return Row(
       children: [
         Container(
@@ -421,17 +432,17 @@ class _BackupScreenState extends State<BackupScreen> {
     final borderCol = isDark
         ? color.withValues(alpha: 0.30)
         : Color.lerp(color, Colors.white, 0.05)!;
-    final fg = isDark ? color : Colors.white;
+    final fg = isDark ? color : Accents.onAccent;
     final chipBg = isDark
         ? color.withValues(alpha: 0.18)
-        : Colors.white.withValues(alpha: 0.22);
-    final labelColor = isDark ? cs.onSurface : Colors.white;
+        : Accents.onAccent.withValues(alpha: 0.22);
+    final labelColor = isDark ? cs.onSurface : Accents.onAccent;
     final subtitleColor = isDark
         ? cs.onSurface.withValues(alpha: 0.6)
-        : Colors.white.withValues(alpha: 0.85);
+        : Accents.onAccent.withValues(alpha: 0.85);
     final chevronColor = isDark
         ? cs.onSurface.withValues(alpha: 0.35)
-        : Colors.white.withValues(alpha: 0.7);
+        : Accents.onAccent.withValues(alpha: 0.7);
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: loading ? null : onTap,

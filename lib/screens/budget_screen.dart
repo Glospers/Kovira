@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../theme/accents.dart';
 import '../widgets/app_bar_icon_button.dart';
 import '../data/database_helper.dart';
 import '../tutorial/learn_button.dart';
@@ -299,11 +300,11 @@ class _BudgetScreenState extends State<BudgetScreen>
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const PulsingGlowIcon(
+            PulsingGlowIcon(
               icon: Icons.pie_chart_outline,
               size: 22,
-              color: Colors.deepOrange,
-              glowColor: Colors.deepOrange,
+              color: Accents.deepOrange,
+              glowColor: Accents.deepOrange,
               maxBlur: 10,
               minOpacity: 0.10,
               maxOpacity: 0.40,
@@ -337,9 +338,9 @@ class _BudgetScreenState extends State<BudgetScreen>
                   children: [
                     const Text('🥧', style: TextStyle(fontSize: 48)),
                     const SizedBox(height: 16),
-                    const Text(
+                    Text(
                       'No budgets set yet',
-                      style: TextStyle(fontSize: 18, color: Colors.grey),
+                      style: TextStyle(fontSize: 18, color: Accents.grey),
                     ),
                     const SizedBox(height: 8),
                     Text(
@@ -375,7 +376,7 @@ class _BudgetScreenState extends State<BudgetScreen>
           id: TutorialTargetIds.budgetAddBtn,
           child: BigActionButton(
             icon: Icons.pie_chart_outline,
-            tint: Colors.deepOrange,
+            tint: Accents.deepOrange,
             tooltip: 'Set a tag budget · swipe up for menu',
             onTap: _pickCategoryToBudget,
             onSwipeUp: () =>
@@ -442,7 +443,7 @@ class _BudgetScreenState extends State<BudgetScreen>
                 remaining: remaining,
                 over: over,
                 fill: fill,
-                textColor: Colors.white,
+                textColor: Accents.onAccent,
                 overFill: true,
               ),
             ),
@@ -509,7 +510,7 @@ class _BudgetScreenState extends State<BudgetScreen>
                   ratio: ratio,
                   over: over,
                   fill: fill,
-                  textColor: Colors.white,
+                  textColor: Accents.onAccent,
                   overFill: true,
                 ),
               ),

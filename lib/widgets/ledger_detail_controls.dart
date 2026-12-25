@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/accents.dart';
 
 import '../models/record_sort.dart';
 
@@ -17,7 +18,7 @@ Future<LedgerEntryAction?> showLedgerEntryActions(BuildContext context) {
             onTap: () => Navigator.pop(sheetContext, LedgerEntryAction.edit),
           ),
           ListTile(
-            leading: const Icon(Icons.delete, color: Colors.red, size: 24),
+            leading: Icon(Icons.delete, color: Accents.red, size: 24),
             title: const Text('Delete', style: TextStyle(fontSize: 17)),
             onTap: () => Navigator.pop(sheetContext, LedgerEntryAction.delete),
           ),
@@ -45,9 +46,9 @@ class LedgerDetailSortControls extends StatelessWidget {
   ) {
     final active = sort == descending || sort == ascending;
     final isAscending = sort == ascending;
-    final foreground = active ? Colors.white : colors.onSurface;
+    final foreground = active ? Accents.onAccent : colors.onSurface;
     final background = active
-        ? (isAscending ? Colors.teal.shade600 : Colors.deepOrange.shade600)
+        ? (isAscending ? Accents.teal.shade600 : Accents.deepOrange.shade600)
         : colors.surfaceContainerHighest;
     return Padding(
       padding: const EdgeInsets.only(right: 4),

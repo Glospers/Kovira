@@ -5,6 +5,9 @@ import '../utils/currency_symbol.dart';
 
 enum BottomBarMode { tabs, dedicated }
 
+/// How expenses and bills are filled in.
+enum EntryStyle { stepByStep, onePage }
+
 class SettingsService {
   SettingsService._();
   static final SettingsService instance = SettingsService._();
@@ -17,6 +20,8 @@ class SettingsService {
   static const _keyWelcomeSeen = 'welcome_seen';
   static const _keyAssistedMode = 'assisted_mode';
   static const _keyBottomBarMode = 'bottom_bar_mode';
+  static const _keyEntryStyle = 'entry_style';
+  static const _keyPalette = 'theme_palette';
   static const _keyCurrencyOverride = 'currency_override';
 
   bool _useThousandSep = true;
@@ -130,6 +135,28 @@ class SettingsService {
       _keyBottomBarMode,
       mode == BottomBarMode.dedicated ? 'dedicated' : 'tabs',
     );
+  }
+
+  Future<EntryStyle> getEntryStyle() async {
+    final sp = await SharedPreferences.getInstance();
+    return sp.getString(_keyEntryStyle) == EntryStyle.onePage.name
+        ? EntryStyle.onePage
+        : EntryStyle.stepByStep;
+  }
+
+  Future<void> setEntryStyle(EntryStyle style) async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setString(_keyEntryStyle, style.name);
+  }
+
+  Future<String?> getPaletteId() async {
+    final sp = await SharedPreferences.getInstance();
+    return sp.getString(_keyPalette);
+  }
+
+  Future<void> setPaletteId(String id) async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setString(_keyPalette, id);
   }
 
   Future<bool> hasAskedNotifPerm() async {

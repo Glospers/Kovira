@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/accents.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/database_helper.dart';
@@ -126,8 +127,8 @@ class _DueHistoryScreenState extends State<DueHistoryScreen> {
             ElevatedButton(
               onPressed: () => Navigator.pop(context, true),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
-                foregroundColor: Colors.white,
+                backgroundColor: Accents.red,
+                foregroundColor: Accents.onAccent,
               ),
               child: const Text('Delete'),
             ),
@@ -240,7 +241,7 @@ class _DueHistoryScreenState extends State<DueHistoryScreen> {
               dateFormat.format(line.date),
               style: TextStyle(
                 fontSize: 13,
-                color: cleared ? clearedText : Colors.grey,
+                color: cleared ? clearedText : Accents.grey,
               ),
             ),
             trailing: Text(

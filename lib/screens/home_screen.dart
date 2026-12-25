@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../theme/accents.dart';
+import '../widgets/bill_attention.dart';
 import '../widgets/app_bar_icon_button.dart';
 import 'package:flutter/gestures.dart';
 import 'package:intl/intl.dart';
@@ -98,11 +100,11 @@ class _HomeScreenState extends State<HomeScreen>
   Color _topCardTintForIndex(ColorScheme cs, int index) {
     switch (index) {
       case 0:
-        return Colors.teal;
+        return Accents.teal;
       case 1:
         return cs.primary;
       default:
-        return Colors.deepOrange;
+        return Accents.deepOrange;
     }
   }
 
@@ -279,7 +281,7 @@ class _HomeScreenState extends State<HomeScreen>
         automaticallyImplyLeading: false,
         title: Row(
           mainAxisSize: MainAxisSize.min,
-          children: const [
+          children: [
             PulsingGlowIcon(
               icon: Icons.shopping_bag_outlined,
               size: 22,
@@ -319,6 +321,7 @@ class _HomeScreenState extends State<HomeScreen>
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
+          const BillAttentionCard(margin: EdgeInsets.only(bottom: 14)),
           TutorialTarget(
             id: TutorialTargetIds.dashTopCard,
             child: _topSection(),
@@ -354,7 +357,7 @@ class _HomeScreenState extends State<HomeScreen>
         .where((e) => e.type == 'income' || e.type == 'transfer')
         .toList();
 
-    final pageTints = <Color>[Colors.teal, cs.primary, Colors.deepOrange];
+    final pageTints = <Color>[Accents.teal, cs.primary, Accents.deepOrange];
     final tint = pageTints[_topPageIndex];
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -364,7 +367,7 @@ class _HomeScreenState extends State<HomeScreen>
     final accent = isDark
         ? Color.lerp(cs.surface, tint, 0.32)!
         : Color.lerp(tint, Colors.white, 0.20)!;
-    final onCard = isDark ? cs.onSurface : Colors.white;
+    final onCard = isDark ? cs.onSurface : Accents.onAccent;
     final showAccountsActivity = _topPageIndex == 1 && acctActivity.isNotEmpty;
 
     final indicatorTopPad = _topPageIndex == 1 ? 1.0 : 6.0;
@@ -756,7 +759,7 @@ class _HomeScreenState extends State<HomeScreen>
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: (totalLeft < 0 ? Colors.red.shade400 : tint)
+                        color: (totalLeft < 0 ? Accents.red.shade400 : tint)
                             .withValues(alpha: 0.22),
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -875,7 +878,7 @@ class _HomeScreenState extends State<HomeScreen>
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: (over ? Colors.red.shade400 : tint).withValues(
+                        color: (over ? Accents.red.shade400 : tint).withValues(
                           alpha: 0.22,
                         ),
                         borderRadius: BorderRadius.circular(12),
@@ -1109,7 +1112,7 @@ class _HomeScreenState extends State<HomeScreen>
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
-                      style: textStyle.copyWith(color: Colors.white),
+                      style: textStyle.copyWith(color: Accents.onAccent),
                     ),
                   ),
                 ),
@@ -1361,18 +1364,18 @@ class _HomeScreenState extends State<HomeScreen>
       children: [
         Row(
           children: [
-            const Text(
+            Text(
               'Dues',
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w600,
-                color: Colors.orange,
+                color: Accents.orange,
               ),
             ),
             const Spacer(),
             Text(
               'Outstanding: ${formatMoney(totalDue)}',
-              style: const TextStyle(fontSize: 14, color: Colors.orange),
+              style: TextStyle(fontSize: 14, color: Accents.orange),
             ),
           ],
         ),
@@ -1395,7 +1398,9 @@ class _HomeScreenState extends State<HomeScreen>
           final e = summary.group;
           final cat = categories.where((c) => c.id == e.key.categoryId).firstOrNull;
           return Card(
-            color: isDark ? const Color(0xFF2A1A00) : Colors.orange.shade50,
+            color: isDark
+                ? Accents.darkCard(Accents.orange, const Color(0xFF2A1A00))
+                : Accents.orange.shade50,
             child: ListTile(
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 14,
@@ -1428,13 +1433,13 @@ class _HomeScreenState extends State<HomeScreen>
                         vertical: 7,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.green,
+                        color: Accents.green,
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: const Text(
+                      child: Text(
                         'Full',
                         style: TextStyle(
-                          color: Colors.white,
+                          color: Accents.onAccent,
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                         ),
@@ -1450,13 +1455,13 @@ class _HomeScreenState extends State<HomeScreen>
                         vertical: 7,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.orange.shade700,
+                        color: Accents.orange.shade700,
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: const Text(
+                      child: Text(
                         'Partial',
                         style: TextStyle(
-                          color: Colors.white,
+                          color: Accents.onAccent,
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                         ),
@@ -1501,10 +1506,10 @@ class _HomeScreenState extends State<HomeScreen>
               onTap: () => Navigator.pop(context, 'edit'),
             ),
             ListTile(
-              leading: const Icon(Icons.delete, size: 24, color: Colors.red),
-              title: const Text(
+              leading: Icon(Icons.delete, size: 24, color: Accents.red),
+              title: Text(
                 'Remove',
-                style: TextStyle(fontSize: 17, color: Colors.red),
+                style: TextStyle(fontSize: 17, color: Accents.red),
               ),
               onTap: () => Navigator.pop(context, 'remove'),
             ),
@@ -1583,7 +1588,7 @@ class _HomeScreenState extends State<HomeScreen>
                 children: [
                   Text(
                     'Remaining: ${formatMoney(due.remainingDue)}',
-                    style: const TextStyle(color: Colors.orange, fontSize: 16),
+                    style: TextStyle(color: Accents.orange, fontSize: 16),
                   ),
                   const SizedBox(height: 14),
                   TextFormField(
@@ -1734,7 +1739,7 @@ class _HomeScreenState extends State<HomeScreen>
       final borderCol = isDark
           ? color.withValues(alpha: 0.45)
           : Color.lerp(color, Colors.white, 0.05)!;
-      final fg = isDark ? color : Colors.white;
+      final fg = isDark ? color : Accents.onAccent;
       return Expanded(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -1782,14 +1787,14 @@ class _HomeScreenState extends State<HomeScreen>
           icon: Icons.arrow_downward_rounded,
           label: 'EARNED',
           cents: incomeThisMonth,
-          color: Colors.green.shade600,
+          color: Accents.green.shade600,
         ),
         const SizedBox(width: 10),
         tile(
           icon: Icons.arrow_upward_rounded,
           label: 'SPENT',
           cents: spentThisMonth,
-          color: Colors.red.shade600,
+          color: Accents.red.shade600,
         ),
       ],
     );
@@ -1855,8 +1860,8 @@ class _HomeScreenState extends State<HomeScreen>
                 children: [
                   Text(
                     formatMoney(total),
-                    style: const TextStyle(
-                      color: Colors.red,
+                    style: TextStyle(
+                      color: Accents.red,
                       fontWeight: FontWeight.bold,
                       fontSize: 15,
                     ),
@@ -1901,12 +1906,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   Widget _bottomBar() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final expenseBg = isDark
-        ? AppColorsDark.expenseBg
-        : AppColorsLight.expenseBg;
-    final expenseFg = isDark
-        ? AppColorsDark.expenseFg
-        : AppColorsLight.expenseFg;
+    final expenseBg = Accents.expenseBackground;
+    final expenseFg = Accents.expenseForeground;
 
     return SafeArea(
       child: Padding(
@@ -1948,7 +1949,7 @@ class _HomeScreenState extends State<HomeScreen>
                     // glow on a saturated bg reads as a brighter halo
                     // than re-glowing in the same shade as the icon.
                     // Dark mode keeps the dim red expenseFg as glow.
-                    glowColor: isDark ? expenseFg : Colors.white,
+                    glowColor: isDark ? expenseFg : Accents.onAccent,
                     maxBlur: 16,
                     minOpacity: 0.30,
                     maxOpacity: 0.75,

@@ -6,6 +6,7 @@ import '../models/income_template.dart';
 import '../models/transfer_template.dart';
 import '../models/income_source.dart';
 import '../utils/currency_symbol.dart';
+import 'auto_bill_service.dart';
 
 class NotificationService {
   NotificationService._();
@@ -28,6 +29,67 @@ class NotificationService {
       icon: '@mipmap/ic_launcher',
     ),
   );
+
+  static const int billIdOffset = 200000;
+
+  static const _billDetails = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'automatic_bills',
+      'Automatic bills',
+      channelDescription: 'Tells you when an automatic bill is recorded',
+      icon: '@mipmap/ic_launcher',
+    ),
+  );
+
+  static const _urgentBillDetails = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'bills_need_attention',
+      'Bills that need attention',
+      channelDescription: 'Warns you when an automatic bill could not be paid',
+      importance: Importance.max,
+      priority: Priority.max,
+      category: AndroidNotificationCategory.reminder,
+      icon: '@mipmap/ic_launcher',
+    ),
+  );
+
+  Set<String> _plannedBills = {};
+  bool _billPlanLoaded = false;
+
+  /// Swaps the scheduled bill notices for [notices].
+  Future<void> replaceBillNotifications(List<PlannedBillNotice> notices) async {
+    final now = DateTime.now();
+    final wanted = {
+      for (final n in notices.where((n) => n.when.isAfter(now)))
+        '${n.id}|${n.when.toIso8601String()}|${n.title}|${n.body}': n,
+    };
+    if (_billPlanLoaded &&
+        wanted.length == _plannedBills.length &&
+        _plannedBills.containsAll(wanted.keys)) {
+      return;
+    }
+    for (final pending in await _plugin.pendingNotificationRequests()) {
+      if (pending.id >= billIdOffset && pending.id < testNotificationId) {
+        await _plugin.cancel(pending.id);
+      }
+    }
+    for (final n in wanted.values) {
+      await _plugin.zonedSchedule(
+        n.id,
+        n.title,
+        n.body,
+        _fromDateTime(n.when),
+        n.urgent ? _urgentBillDetails : _billDetails,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+      );
+    }
+    _plannedBills = wanted.keys.toSet();
+    _billPlanLoaded = true;
+  }
+
+  static const int testNotificationId = 99999999;
 
   Future<void> init() async {
     if (_initialized) return;
@@ -234,7 +296,10 @@ class NotificationService {
     await _plugin.cancel(_transferNotifId(templateId));
   }
 
-  Future<void> cancelAll() async => _plugin.cancelAll();
+  Future<void> cancelAll() async {
+    _billPlanLoaded = false;
+    await _plugin.cancelAll();
+  }
 
   Future<String> fireTestNotification() async {
     try {
@@ -246,7 +311,7 @@ class NotificationService {
           >()
           ?.areNotificationsEnabled();
       await _plugin.show(
-        99999,
+        testNotificationId,
         '🔔 Test notification',
         'If you see this, notifications are working. Tap to dismiss.',
         _details,

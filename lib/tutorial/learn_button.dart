@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/accents.dart';
 
 import '../app.dart';
 import '../data/settings_service.dart';
@@ -154,9 +155,7 @@ class _LearnButtonState extends State<LearnButton> {
       }
     }
 
-    if (onOriginPage() &&
-        page == MainScreen.dashboard &&
-        !learn.topCardSeen) {
+    if (onOriginPage() && page == MainScreen.dashboard && !learn.topCardSeen) {
       await svc.show(
         context,
         TutorialIds.learnGlobalTopCardForward,
@@ -177,6 +176,18 @@ class _LearnButtonState extends State<LearnButton> {
       if (!mounted) return;
     }
 
+    if (onOriginPage() && page == MainScreen.dashboard) {
+      await svc.show(
+        context,
+        TutorialIds.learnDashSettings,
+        force: true,
+        forced: false,
+      );
+      if (!mounted) return;
+      await svc.waitForDepth(baseDepth);
+      if (!mounted) return;
+    }
+
     if (onOriginPage() &&
         page != MainScreen.dashboard &&
         mode == BottomBarMode.dedicated &&
@@ -192,24 +203,23 @@ class _LearnButtonState extends State<LearnButton> {
       if (!mounted) return;
     }
 
-    if (!learn.swipePageSeen) {
+    if (!learn.swipePageSeen && shell != null) {
+      // Swiping away closes this page, so the shell carries the tour on.
       await svc.show(
-        context,
+        shell.context,
         TutorialIds.learnGlobalSwipePage,
         force: true,
         forced: true,
       );
-      if (!mounted) return;
       await learn.markSwipePageSeen();
-      if (!mounted) return;
+      if (!shell.mounted) return;
 
       await svc.show(
-        context,
+        shell.context,
         TutorialIds.learnGlobalBackArrow,
         force: true,
         forced: true,
       );
-      if (!mounted) return;
       await learn.markBackArrowSeen();
     }
   }
@@ -221,11 +231,11 @@ class _LearnButtonState extends State<LearnButton> {
       return const SizedBox.shrink();
     }
     return AppBarIconButton(
-      icon: const PulsingGlowIcon(
+      icon: PulsingGlowIcon(
         icon: Icons.school_outlined,
         size: 24,
-        color: Color(0xFFFFA000),
-        glowColor: Color(0xFFFFA000),
+        color: Accents.learn,
+        glowColor: Accents.learn,
         maxBlur: 14,
         minOpacity: 0.30,
         maxOpacity: 0.75,

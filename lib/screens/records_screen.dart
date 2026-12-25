@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../theme/accents.dart';
 import '../widgets/app_bar_icon_button.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -202,13 +203,13 @@ class _RecordsScreenState extends State<RecordsScreen>
   Color _typeAccent(String t) {
     switch (t) {
       case 'expense':
-        return Colors.red.shade600;
+        return Accents.red.shade600;
       case 'income':
-        return Colors.green.shade700;
+        return Accents.green.shade700;
       case 'transfer':
-        return Colors.blue.shade600;
+        return Accents.blue.shade600;
     }
-    return Colors.grey;
+    return Accents.grey;
   }
 
   List<LedgerEntry> _applyFilters(List<LedgerEntry> input) {
@@ -416,7 +417,7 @@ class _RecordsScreenState extends State<RecordsScreen>
     final accent = _activeTypes.length == 1
         ? _typeAccent(_activeTypes.first)
         : cs.primary;
-    final fg = isAll ? cs.onSurface : Colors.white;
+    final fg = isAll ? cs.onSurface : Accents.onAccent;
     final bg = isAll ? cs.surfaceContainerHighest : accent;
     return Padding(
       padding: const EdgeInsets.only(right: 4),
@@ -466,10 +467,10 @@ class _RecordsScreenState extends State<RecordsScreen>
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: _activeTypes.contains(t)
-                          ? const Icon(
+                          ? Icon(
                               Icons.check,
                               size: 14,
-                              color: Colors.white,
+                              color: Accents.onAccent,
                             )
                           : null,
                     ),
@@ -534,7 +535,7 @@ class _RecordsScreenState extends State<RecordsScreen>
     final isAsc = _sort == asc;
 
     final activeBg = active
-        ? (isAsc ? Colors.teal.shade600 : Colors.deepOrange.shade600)
+        ? (isAsc ? Accents.teal.shade600 : Accents.deepOrange.shade600)
         : cs.surfaceContainerHighest;
     return Padding(
       padding: const EdgeInsets.only(right: 4),
@@ -554,7 +555,7 @@ class _RecordsScreenState extends State<RecordsScreen>
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
-                  color: active ? Colors.white : cs.onSurface,
+                  color: active ? Accents.onAccent : cs.onSurface,
                 ),
               ),
               const SizedBox(width: 3),
@@ -564,7 +565,7 @@ class _RecordsScreenState extends State<RecordsScreen>
                     : Icons.unfold_more,
                 size: 11,
                 color: active
-                    ? Colors.white
+                    ? Accents.onAccent
                     : cs.onSurface.withValues(alpha: 0.5),
               ),
             ],
@@ -1012,7 +1013,7 @@ class _RecordsScreenState extends State<RecordsScreen>
                                                 ? FontWeight.bold
                                                 : FontWeight.normal,
                                             color: isSel
-                                                ? Colors.white
+                                                ? Accents.onAccent
                                                 : Theme.of(
                                                     context,
                                                   ).colorScheme.onSurface,
@@ -1109,8 +1110,8 @@ class _RecordsScreenState extends State<RecordsScreen>
             PulsingGlowIcon(
               icon: Icons.history,
               size: 22,
-              color: Colors.blue,
-              glowColor: Colors.blue,
+              color: Accents.blue,
+              glowColor: Accents.blue,
               maxBlur: 10,
               minOpacity: 0.10,
               maxOpacity: 0.40,
@@ -1138,7 +1139,7 @@ class _RecordsScreenState extends State<RecordsScreen>
       bottomNavigationBar: shellBottomBar(
         BigActionButton(
           icon: _showGraph ? Icons.bar_chart : Icons.access_time,
-          tint: Colors.blue,
+          tint: Accents.blue,
           tooltip: _showGraph ? 'Show records' : 'Show chart',
           onTap: _toggleGraph,
           onSwipeUp: () =>
@@ -1298,18 +1299,18 @@ class _RecordsScreenState extends State<RecordsScreen>
                 child: Row(
                   children: [
                     Expanded(
-                      child: _summaryCell('Income', totalIncome, Colors.green),
+                      child: _summaryCell('Income', totalIncome, Accents.green),
                     ),
                     _divider(),
                     Expanded(
-                      child: _summaryCell('Spent', totalExpenses, Colors.red),
+                      child: _summaryCell('Spent', totalExpenses, Accents.red),
                     ),
                     _divider(),
                     Expanded(
                       child: _summaryCell(
                         'Net',
                         net,
-                        net >= 0 ? Colors.green : Colors.red,
+                        net >= 0 ? Accents.green : Accents.red,
                       ),
                     ),
                   ],
@@ -1378,7 +1379,7 @@ class _RecordsScreenState extends State<RecordsScreen>
                     child: Stack(
                       children: [
                         _bodyContent(cs, flatSorted, byDay, days),
-                        _swipeArrowOverlay(_bodySwipeDx, 80, Colors.blue),
+                        _swipeArrowOverlay(_bodySwipeDx, 80, Accents.blue),
                       ],
                     ),
                   )
@@ -1651,10 +1652,10 @@ class _RecordsScreenState extends State<RecordsScreen>
               ),
               Text(
                 formatMoney(totalSpent),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.bold,
-                  color: Colors.red,
+                  color: Accents.red,
                 ),
               ),
             ],
@@ -1700,10 +1701,10 @@ class _RecordsScreenState extends State<RecordsScreen>
                     const SizedBox(height: 2),
                     Text(
                       formatMoney(totalSpent),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
-                        color: Colors.red,
+                        color: Accents.red,
                       ),
                     ),
                   ],
@@ -1845,10 +1846,10 @@ class _RecordsScreenState extends State<RecordsScreen>
               ),
               Text(
                 formatMoney(total),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.bold,
-                  color: Colors.red,
+                  color: Accents.red,
                 ),
               ),
             ],
@@ -1959,10 +1960,10 @@ class _RecordsScreenState extends State<RecordsScreen>
               ),
               Text(
                 formatMoney(total),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.bold,
-                  color: Colors.red,
+                  color: Accents.red,
                 ),
               ),
             ],
@@ -2018,18 +2019,26 @@ class _RecordsScreenState extends State<RecordsScreen>
     switch (e.type) {
       case 'income':
         icon = '💰';
-        amountColor = Colors.green.shade700;
+        amountColor = Accents.green.shade700;
         prefix = '+';
-        bgColor = isDark ? const Color(0xFF0A2A0A) : Colors.green.shade100;
-        borderColor = isDark ? const Color(0xFF1A4A1A) : Colors.green.shade200;
+        bgColor = isDark
+            ? Accents.darkCard(Accents.green, const Color(0xFF0A2A0A))
+            : Accents.green.shade100;
+        borderColor = isDark
+            ? Accents.darkBorder(Accents.green, const Color(0xFF1A4A1A))
+            : Accents.green.shade200;
         typeLabel = src?.name ?? '';
         break;
       case 'transfer':
         icon = '🔄';
-        amountColor = Colors.blue.shade700;
+        amountColor = Accents.blue.shade700;
         prefix = '';
-        bgColor = isDark ? const Color(0xFF0A1A2A) : Colors.blue.shade100;
-        borderColor = isDark ? const Color(0xFF1A3A5A) : Colors.blue.shade200;
+        bgColor = isDark
+            ? Accents.darkCard(Accents.blue, const Color(0xFF0A1A2A))
+            : Accents.blue.shade100;
+        borderColor = isDark
+            ? Accents.darkBorder(Accents.blue, const Color(0xFF1A3A5A))
+            : Accents.blue.shade200;
         typeLabel = e.toSourceId != null
             ? '${src?.name ?? '?'} → ${_srcOf(e.toSourceId!)?.name ?? '?'}'
             : src?.name ?? '';
@@ -2037,20 +2046,26 @@ class _RecordsScreenState extends State<RecordsScreen>
       default:
         icon = cat?.icon ?? '📦';
         amountColor = e.status == 'due'
-            ? Colors.orange.shade800
-            : Colors.red.shade700;
+            ? Accents.orange.shade800
+            : Accents.red.shade700;
         // Expense and due entries both get a proper pastel card now
         // — previously expense fell back to Colors.transparent which
         // melted into the new mint scaffold and read as a "no card"
         // ghost row.
         if (e.status == 'due') {
-          bgColor = isDark ? const Color(0xFF2A1A00) : Colors.orange.shade100;
+          bgColor = isDark
+              ? Accents.darkCard(Accents.orange, const Color(0xFF2A1A00))
+              : Accents.orange.shade100;
           borderColor = isDark
-              ? const Color(0xFF4A2A00)
-              : Colors.orange.shade200;
+              ? Accents.darkBorder(Accents.orange, const Color(0xFF4A2A00))
+              : Accents.orange.shade200;
         } else {
-          bgColor = isDark ? const Color(0xFF2A1414) : Colors.red.shade50;
-          borderColor = isDark ? const Color(0xFF3A1A1A) : Colors.red.shade100;
+          bgColor = isDark
+              ? Accents.darkCard(Accents.red, const Color(0xFF2A1414))
+              : Accents.red.shade50;
+          borderColor = isDark
+              ? Accents.darkBorder(Accents.red, const Color(0xFF3A1A1A))
+              : Accents.red.shade100;
         }
         prefix = '-';
         typeLabel = src?.name ?? '';
@@ -2092,9 +2107,9 @@ class _RecordsScreenState extends State<RecordsScreen>
             color: isDark ? cs.onSurface : Colors.black87,
           ),
         ),
-        subtitle: typeLabel.isNotEmpty
+        subtitle: typeLabel.isNotEmpty || e.note.isNotEmpty
             ? Text(
-                typeLabel,
+                [typeLabel, e.note].where((s) => s.isNotEmpty).join('\n'),
                 style: TextStyle(
                   fontSize: 13,
                   color: isDark
@@ -2172,10 +2187,10 @@ class _RecordsScreenState extends State<RecordsScreen>
                 },
               ),
             ListTile(
-              leading: const Icon(Icons.delete, color: Colors.red, size: 24),
-              title: const Text(
+              leading: Icon(Icons.delete, color: Accents.red, size: 24),
+              title: Text(
                 'Delete',
-                style: TextStyle(fontSize: 17, color: Colors.red),
+                style: TextStyle(fontSize: 17, color: Accents.red),
               ),
               onTap: () async {
                 Navigator.pop(context);
@@ -2206,8 +2221,8 @@ class _RecordsScreenState extends State<RecordsScreen>
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
+              backgroundColor: Accents.red,
+              foregroundColor: Accents.onAccent,
             ),
             child: const Text('Delete'),
           ),
@@ -2225,6 +2240,7 @@ class _RecordsScreenState extends State<RecordsScreen>
     final amountCtrl = TextEditingController(
       text: formatMoneyCompact(e.amount),
     );
+    final noteCtrl = TextEditingController(text: e.note);
     DateTime date = e.date;
     final ok = await showDialog<bool>(
       context: context,
@@ -2318,6 +2334,16 @@ class _RecordsScreenState extends State<RecordsScreen>
                     ),
                   ),
                 ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: noteCtrl,
+                  textCapitalization: TextCapitalization.sentences,
+                  minLines: 1,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Note (optional)',
+                  ),
+                ),
               ],
             ),
           ),
@@ -2345,6 +2371,7 @@ class _RecordsScreenState extends State<RecordsScreen>
     }
     final updated = LedgerEntry(
       id: e.id,
+      note: noteCtrl.text.trim(),
       type: 'income',
       categoryId: e.categoryId,
       sourceId: e.sourceId,

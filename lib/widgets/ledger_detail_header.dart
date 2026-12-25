@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/accents.dart';
 import '../utils/money_input.dart';
 
 class LedgerDetailTitle extends StatelessWidget {
@@ -43,22 +44,22 @@ class LedgerDetailAmountHeader extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(24),
-      color: Colors.red.shade50,
+      color: Accents.red.shade50,
       child: Column(
         children: [
           Text(
             label,
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.red.shade300, fontSize: 15),
+            style: TextStyle(color: Accents.red.shade300, fontSize: 15),
           ),
           const SizedBox(height: 6),
           Text(
             formatMoney(amount),
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 32,
               fontWeight: FontWeight.bold,
-              color: Colors.red,
+              color: Accents.red,
             ),
           ),
           if (detail case final extra?) ...[const SizedBox(height: 14), extra],

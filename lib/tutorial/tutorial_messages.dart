@@ -196,8 +196,8 @@ class TutorialMessages {
       targetId: TutorialTargetIds.billDialogName,
       title: 'Name the bill',
       body:
-          'Pick an emoji and name it. Set the amount below, or '
-          'mark it variable.',
+          'Pick an emoji and name it. Set the amount below, or choose '
+          'It varies. After that you can make it pay automatically.',
     ),
     TutorialIds.billsCardTapHint: TutorialMessage(
       id: TutorialIds.billsCardTapHint,
@@ -523,7 +523,8 @@ class TutorialMessages {
       id: TutorialIds.learnBillsTabsAdd,
       targetId: TutorialTargetIds.tabActiveAdd,
       title: 'Tap to add a bill',
-      body: 'Pick fixed or variable, set a reminder day if you want.',
+      body:
+          'Name it, set how often it repeats, and let it pay itself if you like.',
       gesture: TutorialGesture.tap,
     ),
 
@@ -538,7 +539,8 @@ class TutorialMessages {
       id: TutorialIds.learnBillsDedAdd,
       targetId: TutorialTargetIds.dedActionButton,
       title: 'Tap to add a bill',
-      body: 'Pick fixed or variable, set a reminder day if you want.',
+      body:
+          'Name it, set how often it repeats, and let it pay itself if you like.',
       gesture: TutorialGesture.tap,
     ),
     TutorialIds.learnBillsDedLongPress: TutorialMessage(
@@ -686,7 +688,7 @@ class TutorialMessages {
       id: TutorialIds.learnGlobalSwipePage,
       targetId: '',
       title: 'Swipe to change page',
-      body: 'Swipe left or right anywhere on the body to move between pages.',
+      body: 'Swipe left or right on the page, or slide along the bottom bar.',
       gesture: TutorialGesture.swipeLeft,
     ),
     TutorialIds.learnGlobalBackArrow: TutorialMessage(
@@ -751,7 +753,41 @@ class TutorialMessages {
       id: TutorialIds.learnExpenseDialogIntro,
       targetId: '',
       title: 'Walk through the expense',
-      body: 'A few quick steps. Tap to advance through each one.',
+      body:
+          'One question at a time. Answer it to move on, or tap a circle at '
+          'the top to go back.',
+    ),
+    TutorialIds.learnExpenseDialogOnePage: TutorialMessage(
+      id: TutorialIds.learnExpenseDialogOnePage,
+      targetId: '',
+      title: 'Everything on one page',
+      body:
+          'Fill in the parts in any order, then save. Tap a circle at the top '
+          'to jump to its part.',
+    ),
+    TutorialIds.learnBillDialogAutoPay: TutorialMessage(
+      id: TutorialIds.learnBillDialogAutoPay,
+      targetId: TutorialTargetIds.billAutoPay,
+      title: 'Let it pay itself',
+      body:
+          'Turn this on and choose the account, day and time. If the account '
+          'is short, nothing is taken and Kovira asks you what to do.',
+    ),
+    TutorialIds.learnSourceDialogIncome: TutorialMessage(
+      id: TutorialIds.learnSourceDialogIncome,
+      targetId: TutorialTargetIds.sourceAddIncome,
+      title: 'Add income at the same time',
+      body:
+          'Turn this on to make a one-tap button for money that comes in '
+          'regularly, such as a salary.',
+    ),
+    TutorialIds.learnDashSettings: TutorialMessage(
+      id: TutorialIds.learnDashSettings,
+      targetId: TutorialTargetIds.dashSettingsGear,
+      title: 'Make Kovira yours',
+      body:
+          'In Settings you can pick a theme, and fill in forms Step by step '
+          'or All on one page.',
     ),
     TutorialIds.learnExpenseDialogPaidDue: TutorialMessage(
       id: TutorialIds.learnExpenseDialogPaidDue,
@@ -778,7 +814,9 @@ class TutorialMessages {
       id: TutorialIds.learnExpenseDialogAmount,
       targetId: TutorialTargetIds.entryAmountField,
       title: 'Enter the amount',
-      body: 'Type the value. Decimals work if you turn them on in Settings.',
+      body:
+          'You can see what the account has left. If it is not enough, pay '
+          'the rest from another account.',
       gesture: TutorialGesture.tap,
     ),
     TutorialIds.learnExpenseDialogName: TutorialMessage(
@@ -807,10 +845,7 @@ class TutorialMessages {
       case MainScreen.dashboard:
         return tabs
             ? const [TutorialIds.learnDashTabsAdd]
-            : const [
-                TutorialIds.learnDashDedAdd,
-                TutorialIds.learnDashDedNav,
-              ];
+            : const [TutorialIds.learnDashDedAdd, TutorialIds.learnDashDedNav];
       case MainScreen.records:
         return tabs
             ? const [TutorialIds.learnRecordsTabsToggle]

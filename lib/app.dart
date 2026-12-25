@@ -7,7 +7,9 @@ import 'screens/welcome_screen.dart';
 import 'tutorial/tutorial_nav_observer.dart';
 import 'widgets/app_bar_icon_button.dart';
 import 'widgets/main_shell.dart';
+import 'theme/accents.dart';
 import 'theme/app_colors.dart';
+import 'theme/palettes.dart';
 
 final ValueNotifier<ThemeMode> themeModeNotifier = ValueNotifier<ThemeMode>(
   ThemeMode.system,
@@ -19,6 +21,14 @@ final ValueNotifier<BottomBarMode> bottomBarModeNotifier =
 final ValueNotifier<int> currencySymbolNotifier = ValueNotifier<int>(0);
 
 final ValueNotifier<String> handednessNotifier = ValueNotifier<String>('right');
+
+final ValueNotifier<EntryStyle> entryStyleNotifier = ValueNotifier<EntryStyle>(
+  EntryStyle.stepByStep,
+);
+
+final ValueNotifier<AppPalette> paletteNotifier = ValueNotifier<AppPalette>(
+  AppPalette.kovira,
+);
 
 class KoviraApp extends StatefulWidget {
   const KoviraApp({super.key});
@@ -84,10 +94,14 @@ class _KoviraAppState extends State<KoviraApp> {
     final seen = await SettingsService.instance.hasSeenWelcome();
     final barMode = await SettingsService.instance.getBottomBarMode();
     final hand = await SettingsService.instance.getHandedness();
+    final entryStyle = await SettingsService.instance.getEntryStyle();
+    final paletteId = await SettingsService.instance.getPaletteId();
     if (mounted) {
       themeModeNotifier.value = mode;
       bottomBarModeNotifier.value = barMode;
       handednessNotifier.value = hand;
+      entryStyleNotifier.value = entryStyle;
+      paletteNotifier.value = AppPalette.byId(paletteId);
       setState(() {
         _welcomeSeen = seen;
         _loaded = true;
@@ -97,25 +111,32 @@ class _KoviraAppState extends State<KoviraApp> {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<ThemeMode>(
-      valueListenable: themeModeNotifier,
-      builder: (_, mode, _) => MaterialApp(
-        title: 'Kovira',
-        debugShowCheckedModeBanner: false,
-        themeMode: mode,
-        theme: _lightTheme(),
-        darkTheme: _darkTheme(),
-        navigatorObservers: [TutorialNavObserver.instance],
-        home: !_loaded
-            ? const Scaffold(body: SizedBox.shrink())
-            : !_welcomeSeen
-            ? WelcomeScreen(onDone: () => setState(() => _welcomeSeen = true))
-            : const MainShell(),
-      ),
+    return ListenableBuilder(
+      listenable: Listenable.merge([themeModeNotifier, paletteNotifier]),
+      builder: (_, _) {
+        final palette = paletteNotifier.value;
+        return MaterialApp(
+          title: 'Kovira',
+          debugShowCheckedModeBanner: false,
+          themeMode: themeModeNotifier.value,
+          theme: _lightTheme(palette),
+          darkTheme: _darkTheme(palette),
+          navigatorObservers: [TutorialNavObserver.instance],
+          builder: (_, child) => PaletteScope(palette: palette, child: child!),
+          home: !_loaded
+              ? const Scaffold(body: SizedBox.shrink())
+              : !_welcomeSeen
+              ? WelcomeScreen(
+                  onDone: () => setState(() => _welcomeSeen = true),
+                )
+              : const MainShell(),
+        );
+      },
     );
   }
 
-  ThemeData _lightTheme() {
+  ThemeData _lightTheme(AppPalette palette) {
+    final p = palette.light;
     var cs = ColorScheme.fromSeed(
       seedColor: AppColorsLight.seed,
       brightness: Brightness.light,
@@ -136,13 +157,14 @@ class _KoviraAppState extends State<KoviraApp> {
       surfaceContainerLow: AppColorsLight.surfaceContainerLow,
       surfaceContainerLowest: AppColorsLight.surfaceContainerLowest,
     );
+    if (!palette.isKovira) cs = _paletteScheme(p);
     return ThemeData(
       useMaterial3: true,
       colorScheme: cs,
       tooltipTheme: _tooltipTheme(cs),
-      scaffoldBackgroundColor: AppColorsLight.scaffoldBg,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: AppColorsLight.scaffoldBg,
+      scaffoldBackgroundColor: p.background,
+      appBarTheme: AppBarTheme(
+        backgroundColor: p.background,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
       ),
@@ -152,12 +174,14 @@ class _KoviraAppState extends State<KoviraApp> {
           TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
         },
       ),
-      extensions: const [
-        KoviraColors(
-          btnExpense: AppColorsLight.btnExpense,
-          btnTransfer: AppColorsLight.btnTransfer,
-          btnMenu: AppColorsLight.btnMenu,
-        ),
+      extensions: [
+        palette.isKovira
+            ? const KoviraColors(
+                btnExpense: AppColorsLight.btnExpense,
+                btnTransfer: AppColorsLight.btnTransfer,
+                btnMenu: AppColorsLight.btnMenu,
+              )
+            : _paletteButtons(p),
       ],
       textTheme: const TextTheme(
         bodyLarge: TextStyle(fontSize: 17),
@@ -167,7 +191,7 @@ class _KoviraAppState extends State<KoviraApp> {
       ),
       cardTheme: CardThemeData(
         elevation: 2,
-        color: AppColorsLight.cardBg,
+        color: p.surface,
         shadowColor: const Color(0x18000000),
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -180,21 +204,68 @@ class _KoviraAppState extends State<KoviraApp> {
     );
   }
 
-  ThemeData _darkTheme() {
-    const bg = AppColorsDark.background;
-    const surface = AppColorsDark.surface;
-    const surface2 = AppColorsDark.surface2;
-    const onSurface = AppColorsDark.onSurface;
-    const onSurface2 = AppColorsDark.onSurfaceMuted;
-    const divider = AppColorsDark.divider;
-    const primary = AppColorsDark.primary;
-    const primaryDk = AppColorsDark.primaryDark;
-    const onPrimary = AppColorsDark.onPrimary;
+  /// A full Material scheme worked out from a palette's few colours.
+  ColorScheme _paletteScheme(PaletteShades p) {
+    final base = ColorScheme.fromSeed(
+      seedColor: p.primary,
+      brightness: p.brightness,
+    );
+    Color container(Color c) => p.tint(c, p.isDark ? 0.28 : 0.24);
+    return base.copyWith(
+      primary: p.primary,
+      onPrimary: p.onPrimary,
+      primaryContainer: container(p.primary),
+      onPrimaryContainer: p.text,
+      secondary: p.teal,
+      onSecondary: p.onPrimary,
+      secondaryContainer: container(p.teal),
+      onSecondaryContainer: p.text,
+      tertiary: p.blue,
+      onTertiary: p.onPrimary,
+      tertiaryContainer: container(p.blue),
+      onTertiaryContainer: p.text,
+      error: p.red,
+      onError: p.onPrimary,
+      errorContainer: container(p.red),
+      onErrorContainer: p.text,
+      surface: p.surface,
+      onSurface: p.text,
+      onSurfaceVariant: p.muted,
+      surfaceContainerHighest: p.raised,
+      surfaceContainerHigh: Color.lerp(p.surface, p.raised, 0.75),
+      surfaceContainer: Color.lerp(p.surface, p.raised, 0.5),
+      surfaceContainerLow: Color.lerp(p.surface, p.raised, 0.25),
+      surfaceContainerLowest: p.surface,
+      surfaceTint: Colors.transparent,
+      outline: p.line,
+      outlineVariant: p.line,
+      inverseSurface: p.text,
+      onInverseSurface: p.background,
+      inversePrimary: p.primary,
+    );
+  }
 
-    const cs = ColorScheme(
+  KoviraColors _paletteButtons(PaletteShades p) => KoviraColors(
+    btnExpense: p.tint(p.red, p.isDark ? 0.18 : 0.45),
+    btnTransfer: p.tint(p.blue, p.isDark ? 0.18 : 0.45),
+    btnMenu: p.raised,
+  );
+
+  ThemeData _darkTheme(AppPalette palette) {
+    final p = palette.dark;
+    final bg = p.background;
+    final surface = p.surface;
+    final surface2 = p.raised;
+    final onSurface = p.text;
+    final onSurface2 = p.muted;
+    final divider = p.line;
+    final primary = p.primary;
+    final onPrimary = p.onPrimary;
+
+    const koviraScheme = ColorScheme(
       brightness: Brightness.dark,
-      primary: primary,
-      onPrimary: onPrimary,
+      primary: AppColorsDark.primary,
+      onPrimary: AppColorsDark.onPrimary,
       primaryContainer: AppColorsDark.primaryContainer,
       onPrimaryContainer: AppColorsDark.onPrimaryContainer,
       secondary: AppColorsDark.secondary,
@@ -209,16 +280,17 @@ class _KoviraAppState extends State<KoviraApp> {
       onError: AppColorsDark.onError,
       errorContainer: AppColorsDark.errorContainer,
       onErrorContainer: AppColorsDark.onErrorContainer,
-      surface: surface,
-      onSurface: onSurface,
-      surfaceContainerHighest: surface2,
-      outline: divider,
+      surface: AppColorsDark.surface,
+      onSurface: AppColorsDark.onSurface,
+      surfaceContainerHighest: AppColorsDark.surface2,
+      outline: AppColorsDark.divider,
       outlineVariant: AppColorsDark.outline2,
       shadow: Colors.black,
-      inverseSurface: onSurface,
-      onInverseSurface: bg,
-      inversePrimary: primaryDk,
+      inverseSurface: AppColorsDark.onSurface,
+      onInverseSurface: AppColorsDark.background,
+      inversePrimary: AppColorsDark.primaryDark,
     );
+    final cs = palette.isKovira ? koviraScheme : _paletteScheme(p);
 
     return ThemeData(
       useMaterial3: true,
@@ -231,14 +303,16 @@ class _KoviraAppState extends State<KoviraApp> {
           TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
         },
       ),
-      extensions: const [
-        KoviraColors(
-          btnExpense: AppColorsDark.btnExpense,
-          btnTransfer: AppColorsDark.btnTransfer,
-          btnMenu: AppColorsDark.btnMenu,
-        ),
+      extensions: [
+        palette.isKovira
+            ? const KoviraColors(
+                btnExpense: AppColorsDark.btnExpense,
+                btnTransfer: AppColorsDark.btnTransfer,
+                btnMenu: AppColorsDark.btnMenu,
+              )
+            : _paletteButtons(p),
       ],
-      textTheme: const TextTheme(
+      textTheme: TextTheme(
         bodyLarge: TextStyle(fontSize: 17, color: onSurface),
         bodyMedium: TextStyle(fontSize: 15, color: onSurface),
         bodySmall: TextStyle(fontSize: 13, color: onSurface2),
@@ -269,7 +343,7 @@ class _KoviraAppState extends State<KoviraApp> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 88),
       ),
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         backgroundColor: bg,
         foregroundColor: onSurface,
         elevation: 0,
@@ -279,11 +353,11 @@ class _KoviraAppState extends State<KoviraApp> {
           color: onSurface,
         ),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
+      bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: surface,
         modalBackgroundColor: surface,
       ),
-      dialogTheme: const DialogThemeData(
+      dialogTheme: DialogThemeData(
         backgroundColor: surface2,
         titleTextStyle: TextStyle(
           fontSize: 20,
@@ -292,37 +366,37 @@ class _KoviraAppState extends State<KoviraApp> {
         ),
         contentTextStyle: TextStyle(fontSize: 16, color: onSurface),
       ),
-      listTileTheme: const ListTileThemeData(
+      listTileTheme: ListTileThemeData(
         textColor: onSurface,
         iconColor: onSurface2,
         tileColor: Colors.transparent,
       ),
-      iconTheme: const IconThemeData(color: onSurface2),
+      iconTheme: IconThemeData(color: onSurface2),
       dividerColor: divider,
-      dividerTheme: const DividerThemeData(color: divider),
+      dividerTheme: DividerThemeData(color: divider),
       chipTheme: ChipThemeData(
         backgroundColor: surface2,
-        labelStyle: const TextStyle(color: onSurface, fontSize: 14),
+        labelStyle: TextStyle(color: onSurface, fontSize: 14),
         selectedColor: primary,
-        side: const BorderSide(color: divider),
+        side: BorderSide(color: divider),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: surface2,
-        labelStyle: const TextStyle(color: onSurface2, fontSize: 15),
-        hintStyle: const TextStyle(color: onSurface2),
+        labelStyle: TextStyle(color: onSurface2, fontSize: 15),
+        hintStyle: TextStyle(color: onSurface2),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: divider),
+          borderSide: BorderSide(color: divider),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: divider),
+          borderSide: BorderSide(color: divider),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: primary, width: 2),
+          borderSide: BorderSide(color: primary, width: 2),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
@@ -335,11 +409,11 @@ class _KoviraAppState extends State<KoviraApp> {
           textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
       ),
-      popupMenuTheme: const PopupMenuThemeData(
+      popupMenuTheme: PopupMenuThemeData(
         color: surface2,
         textStyle: TextStyle(color: onSurface, fontSize: 16),
       ),
-      dropdownMenuTheme: const DropdownMenuThemeData(
+      dropdownMenuTheme: DropdownMenuThemeData(
         menuStyle: MenuStyle(backgroundColor: WidgetStatePropertyAll(surface2)),
         textStyle: TextStyle(color: onSurface),
       ),

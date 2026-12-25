@@ -12,6 +12,7 @@ class LedgerEntry {
   final int? linkedDueId;
   final int? billTemplateId;
   final int? linkedTransferId;
+  final String note;
 
   LedgerEntry({
     this.id,
@@ -27,6 +28,7 @@ class LedgerEntry {
     this.linkedDueId,
     this.billTemplateId,
     this.linkedTransferId,
+    this.note = '',
   });
 
   int get remainingDue => amount - paidAmount;
@@ -53,6 +55,7 @@ class LedgerEntry {
       'linkedDueId': linkedDueId,
       'billTemplateId': billTemplateId,
       'linkedTransferId': linkedTransferId,
+      'note': note,
     };
   }
 
@@ -71,6 +74,7 @@ class LedgerEntry {
       linkedDueId: map['linkedDueId'] as int?,
       billTemplateId: map['billTemplateId'] as int?,
       linkedTransferId: map['linkedTransferId'] as int?,
+      note: (map['note'] as String?) ?? '',
     );
   }
 }

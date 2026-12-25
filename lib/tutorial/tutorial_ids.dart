@@ -119,6 +119,10 @@ class TutorialIds {
   static const learnDataBudgetTap = 'learn_data_budget_tap';
 
   static const learnExpenseDialogIntro = 'learn_expense_dialog_intro';
+  static const learnExpenseDialogOnePage = 'learn_expense_dialog_one_page';
+  static const learnBillDialogAutoPay = 'learn_bill_dialog_auto_pay';
+  static const learnSourceDialogIncome = 'learn_source_dialog_income';
+  static const learnDashSettings = 'learn_dash_settings';
   static const learnExpenseDialogPaidDue = 'learn_expense_dialog_paid_due';
   static const learnExpenseDialogSource = 'learn_expense_dialog_source';
   static const learnExpenseDialogTag = 'learn_expense_dialog_tag';
@@ -150,6 +154,8 @@ class TutorialTargetIds {
   static const acctDialogName = 'acct_dialog_name';
   static const incomeDialogName = 'income_dialog_name';
   static const billDialogName = 'bill_dialog_name';
+  static const billAutoPay = 'bill_auto_pay';
+  static const sourceAddIncome = 'source_add_income';
   static const catDialogName = 'cat_dialog_name';
   static const goalDialogName = 'goal_dialog_name';
   static const budgetDialogField = 'budget_dialog_field';

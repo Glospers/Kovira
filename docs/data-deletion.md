@@ -17,7 +17,7 @@ Uninstall Kovira from your Android device:
 - Settings → Apps → Kovira → Uninstall
 
 Android removes all of Kovira's local data (transactions, settings,
-templates, goals, the encryption passphrase) as part of the uninstall.
+templates, goals, encryption keys and backup password) as part of the uninstall.
 
 ### 2. Delete your Google Drive backup (if used)
 
@@ -43,7 +43,7 @@ To prevent any future Drive activity by Kovira, revoke its access:
 
 ## Need help?
 
-Email **glosper.dev@gmail.com** with the subject line "Data Deletion
+Email **comms@glosperstudio.com** with the subject line "Data Deletion
 Request" and describe what you need help with.
 
 Because Kovira does not collect or store any data on developer-operated

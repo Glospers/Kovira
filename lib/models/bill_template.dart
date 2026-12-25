@@ -44,6 +44,16 @@ class BillTemplate {
   final bool isFixed;
   final BillCadence cadence;
 
+  /// Whether the bill records itself from [sourceId] when it falls due.
+  final bool autoPay;
+
+  /// Day of the month (1-31) for monthly bills, weekday (1-7) for weekly ones.
+  final int? payDay;
+
+  /// Time of day in minutes after midnight.
+  final int payMinute;
+  final DateTime? nextDue;
+
   BillTemplate({
     this.id,
     required this.name,
@@ -53,6 +63,10 @@ class BillTemplate {
     required this.amount,
     required this.isFixed,
     this.cadence = BillCadence.monthly,
+    this.autoPay = false,
+    this.payDay,
+    this.payMinute = 540,
+    this.nextDue,
   });
 
   factory BillTemplate.fromMap(Map<String, dynamic> map) {
@@ -65,6 +79,10 @@ class BillTemplate {
       amount: map['amount'] as int,
       isFixed: (map['isFixed'] as int) == 1,
       cadence: billCadenceFromString(map['cadence'] as String?),
+      autoPay: map['autoPay'] == 1,
+      payDay: map['payDay'] as int?,
+      payMinute: (map['payMinute'] as int?) ?? 540,
+      nextDue: DateTime.tryParse((map['nextDue'] as String?) ?? ''),
     );
   }
 
@@ -78,6 +96,10 @@ class BillTemplate {
       'amount': amount,
       'isFixed': isFixed ? 1 : 0,
       'cadence': billCadenceToString(cadence),
+      'autoPay': autoPay ? 1 : 0,
+      'payDay': payDay,
+      'payMinute': payMinute,
+      'nextDue': nextDue?.toIso8601String(),
     };
   }
 }

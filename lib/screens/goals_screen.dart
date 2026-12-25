@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../theme/accents.dart';
+import '../widgets/form_dialog.dart';
 import '../widgets/app_bar_icon_button.dart';
 import '../data/database_helper.dart';
 import '../tutorial/learn_button.dart';
@@ -164,7 +166,7 @@ class _GoalsScreenState extends State<GoalsScreen>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) {
-          return AlertDialog(
+          return FormDialog(
             insetPadding: TutorialService.instance.dialogInsetsFor(
               TutorialIds.goalDialogFields,
             ),
@@ -673,7 +675,7 @@ class _GoalsScreenState extends State<GoalsScreen>
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete', style: TextStyle(color: Colors.red)),
+            child: Text('Delete', style: TextStyle(color: Accents.red)),
           ),
         ],
       ),
@@ -696,11 +698,11 @@ class _GoalsScreenState extends State<GoalsScreen>
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const PulsingGlowIcon(
+            PulsingGlowIcon(
               icon: Icons.flag_outlined,
               size: 22,
-              color: Colors.teal,
-              glowColor: Colors.teal,
+              color: Accents.teal,
+              glowColor: Accents.teal,
               maxBlur: 10,
               minOpacity: 0.10,
               maxOpacity: 0.40,
@@ -734,9 +736,9 @@ class _GoalsScreenState extends State<GoalsScreen>
                   children: [
                     const Text('🎯', style: TextStyle(fontSize: 48)),
                     const SizedBox(height: 16),
-                    const Text(
+                    Text(
                       'No goals yet',
-                      style: TextStyle(fontSize: 18, color: Colors.grey),
+                      style: TextStyle(fontSize: 18, color: Accents.grey),
                     ),
                     const SizedBox(height: 8),
                     Text(
@@ -768,7 +770,7 @@ class _GoalsScreenState extends State<GoalsScreen>
           id: TutorialTargetIds.goalsAddBtn,
           child: BigActionButton(
             icon: Icons.flag_outlined,
-            tint: Colors.teal,
+            tint: Accents.teal,
             tooltip: 'Add goal · swipe up for menu',
             onTap: _addOrEditGoal,
             onSwipeUp: () =>
@@ -791,7 +793,7 @@ class _GoalsScreenState extends State<GoalsScreen>
 
     final Color fill;
     if (g.archived) {
-      fill = Colors.green.shade600;
+      fill = Accents.green.shade600;
     } else if (g.inactive) {
       fill = cs.outline;
     } else {
@@ -828,48 +830,45 @@ class _GoalsScreenState extends State<GoalsScreen>
 
                     if (g.archived)
                       ListTile(
-                        leading: const Icon(
+                        leading: Icon(
                           Icons.unarchive_outlined,
-                          color: Colors.teal,
+                          color: Accents.teal,
                         ),
                         title: const Text('Restore to active'),
                         onTap: () => Navigator.pop(context, 'unarchive'),
                       ),
                     if (g.inactive)
                       ListTile(
-                        leading: const Icon(
+                        leading: Icon(
                           Icons.play_arrow_outlined,
-                          color: Colors.teal,
+                          color: Accents.teal,
                         ),
                         title: const Text('Resume tracking'),
                         onTap: () => Navigator.pop(context, 'reactivate'),
                       ),
                     if (!g.archived && !g.inactive) ...[
                       ListTile(
-                        leading: const Icon(
+                        leading: Icon(
                           Icons.check_circle_outline,
-                          color: Colors.green,
+                          color: Accents.green,
                         ),
                         title: const Text('Mark as achieved'),
                         onTap: () => Navigator.pop(context, 'archive'),
                       ),
                       ListTile(
-                        leading: const Icon(
+                        leading: Icon(
                           Icons.pause_circle_outline,
-                          color: Colors.grey,
+                          color: Accents.grey,
                         ),
                         title: const Text('Mark as inactive'),
                         onTap: () => Navigator.pop(context, 'inactivate'),
                       ),
                     ],
                     ListTile(
-                      leading: const Icon(
-                        Icons.delete_outline,
-                        color: Colors.red,
-                      ),
-                      title: const Text(
+                      leading: Icon(Icons.delete_outline, color: Accents.red),
+                      title: Text(
                         'Delete',
-                        style: TextStyle(color: Colors.red),
+                        style: TextStyle(color: Accents.red),
                       ),
                       onTap: () => Navigator.pop(context, 'delete'),
                     ),
@@ -944,7 +943,7 @@ class _GoalsScreenState extends State<GoalsScreen>
                     tint: tint,
                     ratio: ratio,
                     fill: fill,
-                    textColor: Colors.white,
+                    textColor: Accents.onAccent,
                     overFill: true,
                   ),
                 ),
@@ -1053,7 +1052,7 @@ class _GoalCardContent extends StatelessWidget {
                 ),
               ),
               if (g.archived)
-                const Icon(Icons.check_circle, color: Colors.green, size: 22),
+                Icon(Icons.check_circle, color: Accents.green, size: 22),
             ],
           ),
           const SizedBox(height: 10),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/accents.dart';
 import 'package:flutter/services.dart';
 import '../app.dart';
 import '../data/settings_service.dart';
@@ -7,11 +8,13 @@ import '../tutorial/learn_service.dart';
 import '../tutorial/tutorial_ids.dart';
 import '../tutorial/tutorial_service.dart';
 import '../tutorial/tutorial_targets.dart';
+import '../utils/app_info.dart';
 import '../utils/currency_symbol.dart';
 import '../utils/money_input.dart';
 import '../widgets/live_icon.dart';
 import '../widgets/main_shell.dart';
 import 'backup_screen.dart';
+import 'theme_browser_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -46,6 +49,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _setBottomBarMode(BottomBarMode mode) async {
     await SettingsService.instance.setBottomBarMode(mode);
     bottomBarModeNotifier.value = mode;
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _setEntryStyle(EntryStyle style) async {
+    await SettingsService.instance.setEntryStyle(style);
+    entryStyleNotifier.value = style;
     if (mounted) setState(() {});
   }
 
@@ -98,7 +107,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         title: const Text('Reset all data?', style: TextStyle(fontSize: 20)),
         content: warningBox(
           ctx: ctx,
-          accent: Colors.red,
+          accent: Accents.red,
           icon: Icons.delete_forever,
           message:
               'This will permanently delete all your income sources, '
@@ -113,8 +122,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
+              backgroundColor: Accents.red,
+              foregroundColor: Accents.onAccent,
             ),
             child: const Text('Continue'),
           ),
@@ -130,7 +139,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         title: const Text('Are you sure?', style: TextStyle(fontSize: 20)),
         content: warningBox(
           ctx: ctx,
-          accent: Colors.red,
+          accent: Accents.red,
           icon: Icons.warning_amber_rounded,
           message:
               'All data will be gone. Export a backup first if you want '
@@ -144,8 +153,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
+              backgroundColor: Accents.red,
+              foregroundColor: Accents.onAccent,
             ),
             child: const Text('Delete everything'),
           ),
@@ -172,17 +181,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
             decoration: BoxDecoration(
               color: cs.surface,
               borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: Colors.red, width: 1.5),
+              border: Border.all(color: Accents.red, width: 1.5),
             ),
-            child: const Row(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.delete_forever, size: 16, color: Colors.red),
+                Icon(Icons.delete_forever, size: 16, color: Accents.red),
                 SizedBox(width: 8),
                 Text(
                   'All data has been reset',
                   style: TextStyle(
-                    color: Colors.red,
+                    color: Accents.red,
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                   ),
@@ -201,7 +210,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await TutorialService.instance.resetAll();
     if (!mounted) return;
     final cs = Theme.of(context).colorScheme;
-    const orange = Colors.orange;
+    final orange = Accents.orange;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: Colors.transparent,
@@ -220,9 +229,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.refresh, size: 16, color: orange),
+                Icon(Icons.refresh, size: 16, color: orange),
                 const SizedBox(width: 8),
-                const Text(
+                Text(
                   'Learn progress reset',
                   style: TextStyle(
                     color: orange,
@@ -300,11 +309,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               TutorialTarget(
                 id: TutorialTargetIds.settingsBackupTile,
                 child: ListTile(
-                  leading: const PulsingGlowIcon(
+                  leading: PulsingGlowIcon(
                     icon: Icons.backup_outlined,
                     size: 26,
-                    color: Colors.indigo,
-                    glowColor: Colors.indigo,
+                    color: Accents.indigo,
+                    glowColor: Accents.indigo,
                     maxBlur: 10,
                     minOpacity: 0.15,
                     maxOpacity: 0.45,
@@ -326,19 +335,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               Divider(height: 1, indent: 16, endIndent: 16, color: cs.outline),
               ListTile(
-                leading: const PulsingGlowIcon(
+                leading: PulsingGlowIcon(
                   icon: Icons.delete_forever_outlined,
                   size: 26,
-                  color: Colors.red,
-                  glowColor: Colors.red,
+                  color: Accents.red,
+                  glowColor: Accents.red,
                   maxBlur: 14,
                   minOpacity: 0.20,
                   maxOpacity: 0.55,
                   duration: Duration(milliseconds: 1400),
                 ),
-                title: const Text(
+                title: Text(
                   'Reset all data',
-                  style: TextStyle(fontSize: 17, color: Colors.red),
+                  style: TextStyle(fontSize: 17, color: Accents.red),
                 ),
                 subtitle: const Text(
                   'Permanently delete everything',
@@ -354,7 +363,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _showSupportDialog() async {
-    const supportEmail = 'glosper.dev@gmail.com';
     await showDialog<void>(
       context: context,
       builder: (ctx) {
@@ -432,6 +440,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onPressed: () => Navigator.of(ctx).pop(),
               child: const Text('Close'),
             ),
+            ElevatedButton(
+              onPressed: () => emailStudio(ctx, subject: 'Kovira'),
+              child: const Text('Write email'),
+            ),
           ],
         );
       },
@@ -493,6 +505,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _themeBtn('Dark', ThemeMode.dark, cs),
                     const SizedBox(width: 8),
                     _themeBtn('Auto', ThemeMode.system, cs),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    Icons.palette_outlined,
+                    size: 24,
+                    color: cs.primary,
+                  ),
+                  title: const Text(
+                    'Browse themes',
+                    style: TextStyle(fontSize: 17),
+                  ),
+                  subtitle: Text(paletteNotifier.value.name),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const ThemeBrowserScreen(),
+                      ),
+                    );
+                    if (mounted) setState(() {});
+                  },
+                ),
+                const SizedBox(height: 6),
+                divider,
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Icon(Icons.edit_note, size: 24, color: cs.primary),
+                    const SizedBox(width: 16),
+                    const Expanded(
+                      child: Text(
+                        'Adding expenses and bills',
+                        style: TextStyle(fontSize: 17),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    _choiceBtn(
+                      'Step by step',
+                      entryStyleNotifier.value == EntryStyle.stepByStep,
+                      () => _setEntryStyle(EntryStyle.stepByStep),
+                      cs,
+                    ),
+                    const SizedBox(width: 8),
+                    _choiceBtn(
+                      'All on one page',
+                      entryStyleNotifier.value == EntryStyle.onePage,
+                      () => _setEntryStyle(EntryStyle.onePage),
+                      cs,
+                    ),
                   ],
                 ),
                 const SizedBox(height: 18),
@@ -637,13 +706,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                             decoration: BoxDecoration(
                               color: dark
-                                  ? Colors.green.withValues(alpha: 0.28)
-                                  : Colors.green.withValues(alpha: 0.14),
+                                  ? Accents.green.withValues(alpha: 0.28)
+                                  : Accents.green.withValues(alpha: 0.14),
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
                                 color: dark
-                                    ? Colors.green.withValues(alpha: 0.65)
-                                    : Colors.green.withValues(alpha: 0.45),
+                                    ? Accents.green.withValues(alpha: 0.65)
+                                    : Accents.green.withValues(alpha: 0.45),
                                 width: 1,
                               ),
                             ),
@@ -653,7 +722,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 fontSize: 14,
                                 fontWeight: FontWeight.w800,
                                 color: dark
-                                    ? const Color(0xFFA5E8A8)
+                                    ? (Accents.isKovira
+                                          ? const Color(0xFFA5E8A8)
+                                          : Accents.green)
                                     : const Color(0xFF1B5E20),
                                 fontFamily: 'monospace',
                                 letterSpacing: 0.2,
@@ -980,8 +1051,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     BottomBarMode mode,
     BottomBarMode current,
     ColorScheme cs,
+  ) => _choiceBtn(label, current == mode, () => _setBottomBarMode(mode), cs);
+
+  Widget _choiceBtn(
+    String label,
+    bool sel,
+    VoidCallback onTap,
+    ColorScheme cs,
   ) {
-    final sel = current == mode;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final unselectedBg = isDark
         ? cs.surfaceContainerHighest
@@ -991,7 +1068,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         : Color.lerp(cs.primary, Colors.white, 0.55)!;
     return Expanded(
       child: GestureDetector(
-        onTap: () => _setBottomBarMode(mode),
+        onTap: onTap,
         child: AnimatedScale(
           duration: const Duration(milliseconds: 160),
           scale: sel ? 1.04 : 1.0,
@@ -1038,11 +1115,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _sectionHeader('Help', cs),
         Card(
           child: ListTile(
-            leading: const PulsingGlowIcon(
+            leading: PulsingGlowIcon(
               icon: Icons.school_outlined,
               size: 26,
-              color: Colors.amber,
-              glowColor: Colors.amber,
+              color: Accents.yellow,
+              glowColor: Accents.yellow,
               maxBlur: 10,
               minOpacity: 0.18,
               maxOpacity: 0.50,
@@ -1098,13 +1175,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               Divider(height: 1, indent: 16, endIndent: 16, color: cs.outline),
               ListTile(
+                onTap: openStudioWebsite,
                 leading: const _GlowingLogo(color: Color(0xFF26A69A)),
                 title: const Text(
                   'Kovira',
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
                 ),
                 subtitle: const Text(
-                  'Personal ledger app',
+                  'By $studioName · $studioWebsite',
                   style: TextStyle(fontSize: 13),
                 ),
                 trailing: Row(
@@ -1116,26 +1194,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.orange.withValues(alpha: 0.18),
+                        color: Accents.orange.withValues(alpha: 0.18),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
-                          color: Colors.orange.withValues(alpha: 0.55),
+                          color: Accents.orange.withValues(alpha: 0.55),
                           width: 1,
                         ),
                       ),
-                      child: const Text(
+                      child: Text(
                         'BETA',
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w800,
-                          color: Color(0xFFE65100),
+                          color: Accents.deepOrange,
                           letterSpacing: 0.5,
                         ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      'v3.0.2',
+                      'v$appVersion',
                       style: TextStyle(
                         fontSize: 13,
                         color: cs.onSurface.withValues(alpha: 0.4),

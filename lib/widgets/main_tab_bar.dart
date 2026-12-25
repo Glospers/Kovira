@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/accents.dart';
 import '../screens/records_screen.dart';
 import '../tutorial/tutorial_ids.dart';
 import '../tutorial/tutorial_targets.dart';
@@ -95,10 +96,14 @@ class _MainTabBarState extends State<MainTabBar> {
       _trackingDrag = true;
       _dragPosition = position;
     });
+    if (widget.onTabTap == null) MainShell.maybeOf(context)?.slideTo(position);
   }
 
   void _cancelDrag() {
     if (_dragPosition == null) return;
+    if (_trackingDrag && widget.onTabTap == null) {
+      MainShell.maybeOf(context)?.endSlide(widget.current);
+    }
     _dragSequence++;
     setState(() {
       _trackingDrag = false;
@@ -125,7 +130,7 @@ class _MainTabBarState extends State<MainTabBar> {
     });
     await Future.wait([
       Future<void>.delayed(_snapDuration),
-      if (shell != null && target != widget.current) shell.gotoPage(target),
+      if (shell != null) shell.endSlide(target),
     ]);
     if (mounted && sequence == _dragSequence) _cancelDrag();
   }
@@ -407,9 +412,9 @@ class _ActiveFloatingButton extends StatelessWidget {
           ? ValueListenableBuilder<bool>(
               valueListenable: RecordsScreen.showingGraph,
               builder: (_, isGraph, _) =>
-                  Icon(iconBuilder(isGraph), size: 26, color: Colors.white),
+                  Icon(iconBuilder(isGraph), size: 26, color: Accents.onAccent),
             )
-          : Icon(iconBuilder(false), size: 26, color: Colors.white),
+          : Icon(iconBuilder(false), size: 26, color: Accents.onAccent),
     );
   }
 }

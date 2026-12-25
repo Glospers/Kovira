@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/accents.dart';
 import 'live_icon.dart';
 
 class BigActionButton extends StatelessWidget {
@@ -70,7 +71,7 @@ class BigActionButton extends StatelessWidget {
                     size: 36,
                     color: fg,
 
-                    glowColor: isDark ? tint : Colors.white,
+                    glowColor: isDark ? tint : Accents.onAccent,
                     maxBlur: 14,
                     minOpacity: isDark ? 0.20 : 0.30,
                     maxOpacity: isDark ? 0.50 : 0.75,

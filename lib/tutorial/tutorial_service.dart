@@ -208,6 +208,9 @@ class _TutorialAutoFireState extends State<TutorialAutoFire> {
 class TutorialFireOnMount extends StatefulWidget {
   final String messageId;
   final String? pendingDialogKey;
+
+  /// Runs once the user has moved on from the message.
+  final VoidCallback? onExplained;
   final Widget child;
 
   const TutorialFireOnMount({
@@ -215,6 +218,7 @@ class TutorialFireOnMount extends StatefulWidget {
     required this.messageId,
     required this.child,
     this.pendingDialogKey,
+    this.onExplained,
   });
 
   @override
@@ -225,17 +229,18 @@ class _TutorialFireOnMountState extends State<TutorialFireOnMount> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       final key = widget.pendingDialogKey;
       if (key != null) {
         if (!LearnService.instance.consumePendingDialog(key)) return;
-        TutorialService.instance.show(
+        await TutorialService.instance.show(
           context,
           widget.messageId,
           force: true,
           forced: false,
         );
+        if (mounted) widget.onExplained?.call();
       } else {
         TutorialService.instance.show(context, widget.messageId);
       }

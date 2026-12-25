@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../theme/accents.dart';
 import '../widgets/app_bar_icon_button.dart';
 import '../app.dart';
 import '../data/database_helper.dart';
@@ -149,7 +150,7 @@ class _CategoryEditorScreenState extends State<CategoryEditorScreen>
                           children: [
                             EmojiPickerButton(
                               value: icon,
-                              tint: Colors.purple,
+                              tint: Accents.purple,
                               palette: categoryIconPalette,
                               onPicked: (e) => sl(() => icon = e),
                             ),
@@ -175,7 +176,7 @@ class _CategoryEditorScreenState extends State<CategoryEditorScreen>
                         InlineEmojiPalette(
                           palette: categoryIconPalette,
                           selected: icon,
-                          tint: Colors.purple,
+                          tint: Accents.purple,
                           onPicked: (e) => sl(() => icon = e),
                         ),
                       ],
@@ -220,10 +221,10 @@ class _CategoryEditorScreenState extends State<CategoryEditorScreen>
                                   vertical: 5,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: Colors.purple.withValues(alpha: 0.12),
+                                  color: Accents.purple.withValues(alpha: 0.12),
                                   borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
-                                    color: Colors.purple.withValues(alpha: 0.4),
+                                    color: Accents.purple.withValues(alpha: 0.4),
                                   ),
                                 ),
                                 child: Text(
@@ -343,8 +344,8 @@ class _CategoryEditorScreenState extends State<CategoryEditorScreen>
               ElevatedButton(
                 onPressed: () => Navigator.pop(context, true),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red,
-                  foregroundColor: Colors.white,
+                  backgroundColor: Accents.red,
+                  foregroundColor: Accents.onAccent,
                 ),
                 child: const Text('Move & Delete'),
               ),
@@ -436,12 +437,12 @@ class _CategoryEditorScreenState extends State<CategoryEditorScreen>
             ListTile(
               leading: Icon(
                 Icons.delete_outline,
-                color: locked ? Theme.of(sheetCtx).disabledColor : Colors.red,
+                color: locked ? Theme.of(sheetCtx).disabledColor : Accents.red,
               ),
               title: Text(
                 locked ? 'Default — cannot delete' : 'Delete',
                 style: TextStyle(
-                  color: locked ? Theme.of(sheetCtx).disabledColor : Colors.red,
+                  color: locked ? Theme.of(sheetCtx).disabledColor : Accents.red,
                 ),
               ),
               enabled: !locked,
@@ -521,7 +522,7 @@ class _CategoryEditorScreenState extends State<CategoryEditorScreen>
           ),
           if (current > 0)
             TextButton(
-              style: TextButton.styleFrom(foregroundColor: Colors.red),
+              style: TextButton.styleFrom(foregroundColor: Accents.red),
               onPressed: () async {
                 await DatabaseHelper.instance.setBudgetForCategory(c.id!, 0);
                 if (ctx.mounted) Navigator.pop(ctx, true);
@@ -733,11 +734,11 @@ class _CategoryEditorScreenState extends State<CategoryEditorScreen>
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const PulsingGlowIcon(
+            PulsingGlowIcon(
               icon: Icons.category_outlined,
               size: 22,
-              color: Colors.purple,
-              glowColor: Colors.purple,
+              color: Accents.purple,
+              glowColor: Accents.purple,
               maxBlur: 10,
               minOpacity: 0.10,
               maxOpacity: 0.40,
@@ -818,13 +819,13 @@ class _CategoryEditorScreenState extends State<CategoryEditorScreen>
                                         height: bestSize * 0.65,
                                         decoration: BoxDecoration(
                                           color: locked
-                                              ? Colors.purple.withValues(
+                                              ? Accents.purple.withValues(
                                                   alpha: 0.18,
                                                 )
                                               : cs.surfaceContainerHighest,
                                           border: locked
                                               ? Border.all(
-                                                  color: Colors.purple,
+                                                  color: Accents.purple,
                                                   width: 2,
                                                 )
                                               : null,
@@ -844,14 +845,14 @@ class _CategoryEditorScreenState extends State<CategoryEditorScreen>
                                           right: -4,
                                           child: Container(
                                             padding: const EdgeInsets.all(3),
-                                            decoration: const BoxDecoration(
-                                              color: Colors.purple,
+                                            decoration: BoxDecoration(
+                                              color: Accents.purple,
                                               shape: BoxShape.circle,
                                             ),
-                                            child: const Icon(
+                                            child: Icon(
                                               Icons.lock,
                                               size: 10,
-                                              color: Colors.white,
+                                              color: Accents.onAccent,
                                             ),
                                           ),
                                         ),
@@ -898,7 +899,7 @@ class _CategoryEditorScreenState extends State<CategoryEditorScreen>
           id: TutorialTargetIds.categoriesAddBtn,
           child: BigActionButton(
             icon: Icons.category_outlined,
-            tint: Colors.purple,
+            tint: Accents.purple,
             tooltip: 'Add tag · swipe up for menu',
             onTap: _addCategory,
             onSwipeUp: () =>

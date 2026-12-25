@@ -1,7 +1,8 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart' hide Category;
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_sqlcipher/sqflite.dart';
 import '../models/category.dart';
 import '../models/due_group.dart';
 import '../models/income_source.dart';
@@ -10,96 +11,365 @@ import '../models/bill_template.dart';
 import '../models/income_template.dart';
 import '../models/transfer_template.dart';
 import '../models/goal.dart';
+import '../utils/bill_schedule.dart';
+import 'database_vault.dart';
 import 'notification_service.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._internal();
-  static const _schemaVersion = 19;
+  static const _schemaVersion = 20;
   static Database? _db;
+  static Future<Database>? _opening;
+
+  /// Lets tests run against an in-memory database without a device key.
+  @visibleForTesting
+  static DatabaseFactory? testFactory;
+
+  static bool isEncrypted = false;
+
+  /// Ticks whenever balances or bills change.
+  static final ValueNotifier<int> revision = ValueNotifier<int>(0);
 
   DatabaseHelper._internal();
 
   Future<Database> get database async {
-    if (_db != null) return _db!;
-    _db = await _open();
-    return _db!;
+    final open = _db;
+    if (open != null) return open;
+    // Several screens ask at once on launch, so they must share one open.
+    final opening = _opening ??= _open();
+    try {
+      return _db = await opening;
+    } finally {
+      _opening = null;
+    }
   }
 
   Future<Database> _open() async {
-    final dbPath = await getDatabasesPath();
-    final path = join(dbPath, 'ledger.db');
+    final factory = testFactory;
+    if (factory != null) {
+      return factory.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(
+          version: _schemaVersion,
+          onCreate: _create,
+          singleInstance: false,
+        ),
+      );
+    }
 
-    try {
-      if (await File(path).exists()) {
-        final preOpen = await openReadOnlyDatabase(path);
-        final storedVersion = await preOpen.getVersion();
-        await preOpen.close();
-        if (storedVersion < _schemaVersion && storedVersion > 0) {
-          final docs = await getApplicationDocumentsDirectory();
-          final stamp = DateTime.now()
-              .toIso8601String()
-              .replaceAll(':', '-')
-              .split('.')
-              .first;
-          final backupPath = join(
-            docs.path,
-            'kovira_backup_pre_v${storedVersion}_$stamp.db',
-          );
-          await File(path).copy(backupPath);
-        }
-      }
-    } catch (_) {}
-
+    final path = join(await getDatabasesPath(), 'ledger.db');
+    final password = await DatabaseVault.prepare(path);
+    isEncrypted = password != null;
+    await _copyBeforeUpgrade(path, password);
     return openDatabase(
       path,
+      password: password,
       version: _schemaVersion,
-      onCreate: (db, version) async {
-        await db.execute('''CREATE TABLE categories (
-          id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL, useCount INTEGER NOT NULL DEFAULT 0, color INTEGER
-        )''');
-        await db.execute('''CREATE TABLE income_sources (
-          id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '💰',
-          color INTEGER NOT NULL DEFAULT 4283215696, balance INTEGER NOT NULL DEFAULT 0,
-          monthlyStart INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0
-        )''');
+      onCreate: _create,
+      onUpgrade: _upgrade,
+    );
+  }
+
+  /// The copy carries the same encryption as the ledger itself.
+  Future<void> _copyBeforeUpgrade(String path, String? password) async {
+    if (!await File(path).exists()) return;
+    try {
+      final current = await openDatabase(
+        path,
+        password: password,
+        singleInstance: false,
+      );
+      final storedVersion = await current.getVersion();
+      await current.close();
+      if (storedVersion <= 0 || storedVersion >= _schemaVersion) return;
+      final docs = await getApplicationDocumentsDirectory();
+      final stamp = DateTime.now()
+          .toIso8601String()
+          .replaceAll(':', '-')
+          .split('.')
+          .first;
+      await File(path).copy(
+        join(docs.path, 'kovira_backup_pre_v${storedVersion}_$stamp.db'),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _create(Database db, int version) async {
+    await db.execute('''CREATE TABLE categories (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL, useCount INTEGER NOT NULL DEFAULT 0, color INTEGER
+    )''');
+    await db.execute('''CREATE TABLE income_sources (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '💰',
+      color INTEGER NOT NULL DEFAULT 4283215696, balance INTEGER NOT NULL DEFAULT 0,
+      monthlyStart INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0
+    )''');
+    await db.execute('''CREATE TABLE income_templates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL,
+      sourceId INTEGER NOT NULL, amount INTEGER NOT NULL DEFAULT 0, isFixed INTEGER NOT NULL DEFAULT 1,
+      reminderDay INTEGER, cadence TEXT NOT NULL DEFAULT 'monthly'
+    )''');
+    await db.execute('''CREATE TABLE ledger_entries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, categoryId INTEGER NOT NULL,
+      sourceId INTEGER NOT NULL DEFAULT 1, toSourceId INTEGER, amount INTEGER NOT NULL,
+      paidAmount INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL, date TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'paid',
+      linkedDueId INTEGER, billTemplateId INTEGER, linkedTransferId INTEGER,
+      note TEXT NOT NULL DEFAULT ''
+    )''');
+    await _createDuePayments(db);
+    await db.execute('''CREATE TABLE category_suggestions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, categoryId INTEGER NOT NULL, text TEXT NOT NULL,
+      useCount INTEGER NOT NULL, lastUsedAt TEXT NOT NULL
+    )''');
+    await db.execute('''CREATE TABLE bill_templates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL,
+      categoryId INTEGER NOT NULL, sourceId INTEGER NOT NULL, amount INTEGER NOT NULL DEFAULT 0,
+      isFixed INTEGER NOT NULL DEFAULT 1, cadence TEXT NOT NULL DEFAULT 'monthly',
+      autoPay INTEGER NOT NULL DEFAULT 0, payDay INTEGER,
+      payMinute INTEGER NOT NULL DEFAULT 540, nextDue TEXT
+    )''');
+    await db.execute('''CREATE TABLE transfer_templates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      fromSourceId INTEGER NOT NULL,
+      toSourceId INTEGER NOT NULL,
+      amount INTEGER NOT NULL DEFAULT 0,
+      isFixed INTEGER NOT NULL DEFAULT 1,
+      reminderDay INTEGER,
+      feeCents INTEGER NOT NULL DEFAULT 0,
+      feePercentBps INTEGER NOT NULL DEFAULT 0,
+      name TEXT NOT NULL DEFAULT ''
+    )''');
+    await db.execute('''CREATE TABLE category_budgets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      categoryId INTEGER NOT NULL UNIQUE,
+      monthlyLimit INTEGER NOT NULL DEFAULT 0
+    )''');
+    await db.execute('''CREATE TABLE goals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      icon TEXT NOT NULL DEFAULT '🎯',
+      color INTEGER NOT NULL DEFAULT 4283215696,
+      targetAmount INTEGER NOT NULL DEFAULT 0,
+      savedAmount INTEGER NOT NULL DEFAULT 0,
+      targetDate TEXT,
+      createdAt TEXT NOT NULL,
+      archived INTEGER NOT NULL DEFAULT 0,
+      inactive INTEGER NOT NULL DEFAULT 0
+    )''');
+
+    await db.execute('''CREATE TABLE category_budget_months (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      categoryId INTEGER NOT NULL,
+      yearMonth TEXT NOT NULL,
+      monthlyLimit INTEGER NOT NULL,
+      UNIQUE(categoryId, yearMonth)
+    )''');
+    await db.execute(
+      '''CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)''',
+    );
+    await _seedDefaults(db);
+  }
+
+  Future<void> _upgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 3) {
+      try {
+        await db.execute(
+          "ALTER TABLE income_sources ADD COLUMN icon TEXT NOT NULL DEFAULT '💰'",
+        );
+      } catch (_) {}
+      try {
+        await db.execute(
+          'ALTER TABLE income_sources ADD COLUMN color INTEGER NOT NULL DEFAULT 4283215696',
+        );
+      } catch (_) {}
+      try {
+        await db.execute(
+          'ALTER TABLE income_sources ADD COLUMN balance INTEGER NOT NULL DEFAULT 0',
+        );
+      } catch (_) {}
+      try {
+        await db.execute(
+          'ALTER TABLE income_sources ADD COLUMN archived INTEGER NOT NULL DEFAULT 0',
+        );
+      } catch (_) {}
+      final sources = await db.query('income_sources');
+      for (final s in sources) {
+        await db.update(
+          'income_sources',
+          {'balance': (s['monthlyAmount'] as int?) ?? 0},
+          where: 'id = ?',
+          whereArgs: [s['id']],
+        );
+      }
+      try {
+        await db.execute(
+          'ALTER TABLE ledger_entries ADD COLUMN sourceId INTEGER NOT NULL DEFAULT 1',
+        );
+      } catch (_) {}
+      try {
+        await db.execute(
+          'ALTER TABLE ledger_entries ADD COLUMN toSourceId INTEGER',
+        );
+      } catch (_) {}
+      try {
+        await db.execute(
+          "ALTER TABLE ledger_entries ADD COLUMN status TEXT NOT NULL DEFAULT 'paid'",
+        );
+      } catch (_) {}
+      try {
+        await db.execute(
+          'ALTER TABLE ledger_entries ADD COLUMN paidAmount INTEGER NOT NULL DEFAULT 0',
+        );
+      } catch (_) {}
+      final firstSource = await db.query('income_sources', limit: 1);
+      if (firstSource.isNotEmpty) {
+        await db.update('ledger_entries', {
+          'sourceId': firstSource.first['id'] as int,
+        });
+      }
+    }
+    if (oldVersion < 5) {
+      try {
+        await db.execute(
+          'ALTER TABLE income_sources ADD COLUMN monthlyStart INTEGER NOT NULL DEFAULT 0',
+        );
+      } catch (_) {}
+      try {
         await db.execute('''CREATE TABLE income_templates (
           id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL,
           sourceId INTEGER NOT NULL, amount INTEGER NOT NULL DEFAULT 0, isFixed INTEGER NOT NULL DEFAULT 1,
-          reminderDay INTEGER, cadence TEXT NOT NULL DEFAULT 'monthly'
+          reminderDay INTEGER
         )''');
-        await db.execute('''CREATE TABLE ledger_entries (
-          id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, categoryId INTEGER NOT NULL,
-          sourceId INTEGER NOT NULL DEFAULT 1, toSourceId INTEGER, amount INTEGER NOT NULL,
-          paidAmount INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL, date TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'paid',
-          linkedDueId INTEGER, billTemplateId INTEGER, linkedTransferId INTEGER
-        )''');
-        await _createDuePayments(db);
-        await db.execute('''CREATE TABLE category_suggestions (
-          id INTEGER PRIMARY KEY AUTOINCREMENT, categoryId INTEGER NOT NULL, text TEXT NOT NULL,
-          useCount INTEGER NOT NULL, lastUsedAt TEXT NOT NULL
-        )''');
+      } catch (_) {}
+    }
+    if (oldVersion < 7) {
+      try {
+        await db.execute('ALTER TABLE categories ADD COLUMN color INTEGER');
+      } catch (_) {}
+    }
+    if (oldVersion < 8) {
+      try {
+        await db.update(
+          'categories',
+          {'name': 'General'},
+          where: 'name = ?',
+          whereArgs: ['Uncategorized'],
+        );
+      } catch (_) {}
+
+      try {
+        final res = await db.query(
+          'categories',
+          where: 'name = ?',
+          whereArgs: ['General'],
+          limit: 1,
+        );
+        if (res.isEmpty) {
+          await db.insert('categories', {
+            'name': 'General',
+            'icon': '📦',
+            'useCount': 0,
+          });
+        }
+      } catch (_) {}
+
+      try {
+        final res = await db.query(
+          'categories',
+          where: 'name = ?',
+          whereArgs: ['Bills'],
+          limit: 1,
+        );
+        if (res.isEmpty) {
+          await db.insert('categories', {
+            'name': 'Bills',
+            'icon': '🧾',
+            'useCount': 0,
+          });
+        }
+      } catch (_) {}
+    }
+    if (oldVersion < 6) {
+      try {
+        await db.execute(
+          'ALTER TABLE income_templates ADD COLUMN reminderDay INTEGER',
+        );
+      } catch (_) {}
+    }
+    if (oldVersion < 4) {
+      try {
+        await db.execute(
+          'ALTER TABLE categories ADD COLUMN useCount INTEGER NOT NULL DEFAULT 0',
+        );
+      } catch (_) {}
+      try {
         await db.execute('''CREATE TABLE bill_templates (
           id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL,
           categoryId INTEGER NOT NULL, sourceId INTEGER NOT NULL, amount INTEGER NOT NULL DEFAULT 0,
-          isFixed INTEGER NOT NULL DEFAULT 1, cadence TEXT NOT NULL DEFAULT 'monthly'
+          isFixed INTEGER NOT NULL DEFAULT 1
         )''');
-        await db.execute('''CREATE TABLE transfer_templates (
+      } catch (_) {}
+    }
+    if (oldVersion < 9) {
+      try {
+        await db.execute(
+          'UPDATE income_sources SET balance = balance * 100',
+        );
+      } catch (_) {}
+      try {
+        await db.execute(
+          'UPDATE income_sources SET monthlyStart = monthlyStart * 100',
+        );
+      } catch (_) {}
+      try {
+        await db.execute(
+          'UPDATE income_templates SET amount = amount * 100',
+        );
+      } catch (_) {}
+      try {
+        await db.execute('UPDATE ledger_entries SET amount = amount * 100');
+      } catch (_) {}
+      try {
+        await db.execute(
+          'UPDATE ledger_entries SET paidAmount = paidAmount * 100',
+        );
+      } catch (_) {}
+      try {
+        await db.execute('UPDATE bill_templates SET amount = amount * 100');
+      } catch (_) {}
+
+      try {
+        await db.execute('''CREATE TABLE IF NOT EXISTS app_meta (
+          key TEXT PRIMARY KEY, value TEXT)''');
+        await db.insert('app_meta', {
+          'key': 'decimal_migrated_at',
+          'value': DateTime.now().toIso8601String(),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      } catch (_) {}
+    }
+    if (oldVersion < 10) {
+      try {
+        await db.execute('''CREATE TABLE IF NOT EXISTS transfer_templates (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           fromSourceId INTEGER NOT NULL,
           toSourceId INTEGER NOT NULL,
           amount INTEGER NOT NULL DEFAULT 0,
           isFixed INTEGER NOT NULL DEFAULT 1,
-          reminderDay INTEGER,
-          feeCents INTEGER NOT NULL DEFAULT 0,
-          feePercentBps INTEGER NOT NULL DEFAULT 0,
-          name TEXT NOT NULL DEFAULT ''
+          reminderDay INTEGER
         )''');
-        await db.execute('''CREATE TABLE category_budgets (
+      } catch (_) {}
+    }
+    if (oldVersion < 11) {
+      try {
+        await db.execute('''CREATE TABLE IF NOT EXISTS category_budgets (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           categoryId INTEGER NOT NULL UNIQUE,
           monthlyLimit INTEGER NOT NULL DEFAULT 0
         )''');
-        await db.execute('''CREATE TABLE goals (
+      } catch (_) {}
+    }
+    if (oldVersion < 12) {
+      try {
+        await db.execute('''CREATE TABLE IF NOT EXISTS goals (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           name TEXT NOT NULL,
           icon TEXT NOT NULL DEFAULT '🎯',
@@ -107,322 +377,108 @@ class DatabaseHelper {
           targetAmount INTEGER NOT NULL DEFAULT 0,
           savedAmount INTEGER NOT NULL DEFAULT 0,
           targetDate TEXT,
-          createdAt TEXT NOT NULL,
-          archived INTEGER NOT NULL DEFAULT 0,
-          inactive INTEGER NOT NULL DEFAULT 0
+          createdAt TEXT NOT NULL
         )''');
+      } catch (_) {}
+    }
+    if (oldVersion < 13) {
+      try {
+        await db.execute(
+          'ALTER TABLE goals ADD COLUMN archived INTEGER NOT NULL DEFAULT 0',
+        );
+      } catch (_) {}
 
-        await db.execute('''CREATE TABLE category_budget_months (
+      try {
+        await db.execute(
+          '''CREATE TABLE IF NOT EXISTS category_budget_months (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           categoryId INTEGER NOT NULL,
           yearMonth TEXT NOT NULL,
           monthlyLimit INTEGER NOT NULL,
           UNIQUE(categoryId, yearMonth)
-        )''');
-        await db.execute(
-          '''CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)''',
+        )''',
         );
-        await _seedDefaults(db);
-      },
-      onUpgrade: (db, oldVersion, newVersion) async {
-        if (oldVersion < 3) {
-          try {
-            await db.execute(
-              "ALTER TABLE income_sources ADD COLUMN icon TEXT NOT NULL DEFAULT '💰'",
-            );
-          } catch (_) {}
-          try {
-            await db.execute(
-              'ALTER TABLE income_sources ADD COLUMN color INTEGER NOT NULL DEFAULT 4283215696',
-            );
-          } catch (_) {}
-          try {
-            await db.execute(
-              'ALTER TABLE income_sources ADD COLUMN balance INTEGER NOT NULL DEFAULT 0',
-            );
-          } catch (_) {}
-          try {
-            await db.execute(
-              'ALTER TABLE income_sources ADD COLUMN archived INTEGER NOT NULL DEFAULT 0',
-            );
-          } catch (_) {}
-          final sources = await db.query('income_sources');
-          for (final s in sources) {
-            await db.update(
-              'income_sources',
-              {'balance': (s['monthlyAmount'] as int?) ?? 0},
-              where: 'id = ?',
-              whereArgs: [s['id']],
-            );
-          }
-          try {
-            await db.execute(
-              'ALTER TABLE ledger_entries ADD COLUMN sourceId INTEGER NOT NULL DEFAULT 1',
-            );
-          } catch (_) {}
-          try {
-            await db.execute(
-              'ALTER TABLE ledger_entries ADD COLUMN toSourceId INTEGER',
-            );
-          } catch (_) {}
-          try {
-            await db.execute(
-              "ALTER TABLE ledger_entries ADD COLUMN status TEXT NOT NULL DEFAULT 'paid'",
-            );
-          } catch (_) {}
-          try {
-            await db.execute(
-              'ALTER TABLE ledger_entries ADD COLUMN paidAmount INTEGER NOT NULL DEFAULT 0',
-            );
-          } catch (_) {}
-          final firstSource = await db.query('income_sources', limit: 1);
-          if (firstSource.isNotEmpty) {
-            await db.update('ledger_entries', {
-              'sourceId': firstSource.first['id'] as int,
-            });
-          }
-        }
-        if (oldVersion < 5) {
-          try {
-            await db.execute(
-              'ALTER TABLE income_sources ADD COLUMN monthlyStart INTEGER NOT NULL DEFAULT 0',
-            );
-          } catch (_) {}
-          try {
-            await db.execute('''CREATE TABLE income_templates (
-              id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL,
-              sourceId INTEGER NOT NULL, amount INTEGER NOT NULL DEFAULT 0, isFixed INTEGER NOT NULL DEFAULT 1,
-              reminderDay INTEGER
-            )''');
-          } catch (_) {}
-        }
-        if (oldVersion < 7) {
-          try {
-            await db.execute('ALTER TABLE categories ADD COLUMN color INTEGER');
-          } catch (_) {}
-        }
-        if (oldVersion < 8) {
-          try {
-            await db.update(
-              'categories',
-              {'name': 'General'},
-              where: 'name = ?',
-              whereArgs: ['Uncategorized'],
-            );
-          } catch (_) {}
-
-          try {
-            final res = await db.query(
-              'categories',
-              where: 'name = ?',
-              whereArgs: ['General'],
-              limit: 1,
-            );
-            if (res.isEmpty) {
-              await db.insert('categories', {
-                'name': 'General',
-                'icon': '📦',
-                'useCount': 0,
-              });
-            }
-          } catch (_) {}
-
-          try {
-            final res = await db.query(
-              'categories',
-              where: 'name = ?',
-              whereArgs: ['Bills'],
-              limit: 1,
-            );
-            if (res.isEmpty) {
-              await db.insert('categories', {
-                'name': 'Bills',
-                'icon': '🧾',
-                'useCount': 0,
-              });
-            }
-          } catch (_) {}
-        }
-        if (oldVersion < 6) {
-          try {
-            await db.execute(
-              'ALTER TABLE income_templates ADD COLUMN reminderDay INTEGER',
-            );
-          } catch (_) {}
-        }
-        if (oldVersion < 4) {
-          try {
-            await db.execute(
-              'ALTER TABLE categories ADD COLUMN useCount INTEGER NOT NULL DEFAULT 0',
-            );
-          } catch (_) {}
-          try {
-            await db.execute('''CREATE TABLE bill_templates (
-              id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL,
-              categoryId INTEGER NOT NULL, sourceId INTEGER NOT NULL, amount INTEGER NOT NULL DEFAULT 0,
-              isFixed INTEGER NOT NULL DEFAULT 1
-            )''');
-          } catch (_) {}
-        }
-        if (oldVersion < 9) {
-          try {
-            await db.execute(
-              'UPDATE income_sources SET balance = balance * 100',
-            );
-          } catch (_) {}
-          try {
-            await db.execute(
-              'UPDATE income_sources SET monthlyStart = monthlyStart * 100',
-            );
-          } catch (_) {}
-          try {
-            await db.execute(
-              'UPDATE income_templates SET amount = amount * 100',
-            );
-          } catch (_) {}
-          try {
-            await db.execute('UPDATE ledger_entries SET amount = amount * 100');
-          } catch (_) {}
-          try {
-            await db.execute(
-              'UPDATE ledger_entries SET paidAmount = paidAmount * 100',
-            );
-          } catch (_) {}
-          try {
-            await db.execute('UPDATE bill_templates SET amount = amount * 100');
-          } catch (_) {}
-
-          try {
-            await db.execute('''CREATE TABLE IF NOT EXISTS app_meta (
-              key TEXT PRIMARY KEY, value TEXT)''');
-            await db.insert('app_meta', {
-              'key': 'decimal_migrated_at',
-              'value': DateTime.now().toIso8601String(),
-            }, conflictAlgorithm: ConflictAlgorithm.replace);
-          } catch (_) {}
-        }
-        if (oldVersion < 10) {
-          try {
-            await db.execute('''CREATE TABLE IF NOT EXISTS transfer_templates (
-              id INTEGER PRIMARY KEY AUTOINCREMENT,
-              fromSourceId INTEGER NOT NULL,
-              toSourceId INTEGER NOT NULL,
-              amount INTEGER NOT NULL DEFAULT 0,
-              isFixed INTEGER NOT NULL DEFAULT 1,
-              reminderDay INTEGER
-            )''');
-          } catch (_) {}
-        }
-        if (oldVersion < 11) {
-          try {
-            await db.execute('''CREATE TABLE IF NOT EXISTS category_budgets (
-              id INTEGER PRIMARY KEY AUTOINCREMENT,
-              categoryId INTEGER NOT NULL UNIQUE,
-              monthlyLimit INTEGER NOT NULL DEFAULT 0
-            )''');
-          } catch (_) {}
-        }
-        if (oldVersion < 12) {
-          try {
-            await db.execute('''CREATE TABLE IF NOT EXISTS goals (
-              id INTEGER PRIMARY KEY AUTOINCREMENT,
-              name TEXT NOT NULL,
-              icon TEXT NOT NULL DEFAULT '🎯',
-              color INTEGER NOT NULL DEFAULT 4283215696,
-              targetAmount INTEGER NOT NULL DEFAULT 0,
-              savedAmount INTEGER NOT NULL DEFAULT 0,
-              targetDate TEXT,
-              createdAt TEXT NOT NULL
-            )''');
-          } catch (_) {}
-        }
-        if (oldVersion < 13) {
-          try {
-            await db.execute(
-              'ALTER TABLE goals ADD COLUMN archived INTEGER NOT NULL DEFAULT 0',
-            );
-          } catch (_) {}
-
-          try {
-            await db.execute(
-              '''CREATE TABLE IF NOT EXISTS category_budget_months (
-              id INTEGER PRIMARY KEY AUTOINCREMENT,
-              categoryId INTEGER NOT NULL,
-              yearMonth TEXT NOT NULL,
-              monthlyLimit INTEGER NOT NULL,
-              UNIQUE(categoryId, yearMonth)
-            )''',
-            );
-          } catch (_) {}
-        }
-        if (oldVersion < 14) {
-          try {
-            await db.execute(
-              'ALTER TABLE goals ADD COLUMN inactive INTEGER NOT NULL DEFAULT 0',
-            );
-          } catch (_) {}
-        }
-        if (oldVersion < 15) {
-          try {
-            await db.execute(
-              "ALTER TABLE income_templates ADD COLUMN cadence TEXT NOT NULL DEFAULT 'monthly'",
-            );
-          } catch (_) {}
-          try {
-            await db.execute(
-              'ALTER TABLE transfer_templates ADD COLUMN feeCents INTEGER NOT NULL DEFAULT 0',
-            );
-          } catch (_) {}
-          try {
-            await db.execute(
-              'ALTER TABLE transfer_templates ADD COLUMN feePercentBps INTEGER NOT NULL DEFAULT 0',
-            );
-          } catch (_) {}
-          try {
-            await db.execute(
-              'ALTER TABLE ledger_entries ADD COLUMN linkedDueId INTEGER',
-            );
-          } catch (_) {}
-          try {
-            await db.execute(
-              'ALTER TABLE ledger_entries ADD COLUMN billTemplateId INTEGER',
-            );
-          } catch (_) {}
-        }
-        if (oldVersion < 16) {
-          try {
-            await db.execute(
-              "ALTER TABLE transfer_templates ADD COLUMN name TEXT NOT NULL DEFAULT ''",
-            );
-          } catch (_) {}
-        }
-        if (oldVersion < 17) {
-          try {
-            await db.execute(
-              'ALTER TABLE ledger_entries ADD COLUMN linkedTransferId INTEGER',
-            );
-          } catch (_) {}
-          try {
-            await db.update(
-              'categories',
-              {'name': 'Transfer fees'},
-              where: 'name = ?',
-              whereArgs: ['Fees'],
-            );
-          } catch (_) {}
-        }
-        if (oldVersion < 18) {
-          try {
-            await db.execute(
-              "ALTER TABLE bill_templates ADD COLUMN cadence TEXT NOT NULL DEFAULT 'monthly'",
-            );
-          } catch (_) {}
-        }
-        if (oldVersion < 19) {
-          await _createDuePayments(db);
-        }
-      },
-    );
+      } catch (_) {}
+    }
+    if (oldVersion < 14) {
+      try {
+        await db.execute(
+          'ALTER TABLE goals ADD COLUMN inactive INTEGER NOT NULL DEFAULT 0',
+        );
+      } catch (_) {}
+    }
+    if (oldVersion < 15) {
+      try {
+        await db.execute(
+          "ALTER TABLE income_templates ADD COLUMN cadence TEXT NOT NULL DEFAULT 'monthly'",
+        );
+      } catch (_) {}
+      try {
+        await db.execute(
+          'ALTER TABLE transfer_templates ADD COLUMN feeCents INTEGER NOT NULL DEFAULT 0',
+        );
+      } catch (_) {}
+      try {
+        await db.execute(
+          'ALTER TABLE transfer_templates ADD COLUMN feePercentBps INTEGER NOT NULL DEFAULT 0',
+        );
+      } catch (_) {}
+      try {
+        await db.execute(
+          'ALTER TABLE ledger_entries ADD COLUMN linkedDueId INTEGER',
+        );
+      } catch (_) {}
+      try {
+        await db.execute(
+          'ALTER TABLE ledger_entries ADD COLUMN billTemplateId INTEGER',
+        );
+      } catch (_) {}
+    }
+    if (oldVersion < 16) {
+      try {
+        await db.execute(
+          "ALTER TABLE transfer_templates ADD COLUMN name TEXT NOT NULL DEFAULT ''",
+        );
+      } catch (_) {}
+    }
+    if (oldVersion < 17) {
+      try {
+        await db.execute(
+          'ALTER TABLE ledger_entries ADD COLUMN linkedTransferId INTEGER',
+        );
+      } catch (_) {}
+      try {
+        await db.update(
+          'categories',
+          {'name': 'Transfer fees'},
+          where: 'name = ?',
+          whereArgs: ['Fees'],
+        );
+      } catch (_) {}
+    }
+    if (oldVersion < 18) {
+      try {
+        await db.execute(
+          "ALTER TABLE bill_templates ADD COLUMN cadence TEXT NOT NULL DEFAULT 'monthly'",
+        );
+      } catch (_) {}
+    }
+    if (oldVersion < 19) {
+      await _createDuePayments(db);
+    }
+    if (oldVersion < 20) {
+      await db.execute(
+        "ALTER TABLE ledger_entries ADD COLUMN note TEXT NOT NULL DEFAULT ''",
+      );
+      await db.execute(
+        'ALTER TABLE bill_templates ADD COLUMN autoPay INTEGER NOT NULL DEFAULT 0',
+      );
+      await db.execute('ALTER TABLE bill_templates ADD COLUMN payDay INTEGER');
+      await db.execute(
+        'ALTER TABLE bill_templates ADD COLUMN payMinute INTEGER NOT NULL DEFAULT 540',
+      );
+      await db.execute('ALTER TABLE bill_templates ADD COLUMN nextDue TEXT');
+    }
   }
 
   Future<void> _createDuePayments(Database db) async {
@@ -792,6 +848,7 @@ class DatabaseHelper {
       where: 'id = ?',
       whereArgs: [sourceId],
     );
+    _changed();
   }
 
   Future<void> unarchiveSource(int id) async {
@@ -868,7 +925,6 @@ class DatabaseHelper {
         where: 'sourceId = ?',
         whereArgs: [id],
       );
-      await db.delete('bill_templates', where: 'sourceId = ?', whereArgs: [id]);
       await db.delete('income_sources', where: 'id = ?', whereArgs: [id]);
     }
   }
@@ -944,6 +1000,25 @@ class DatabaseHelper {
     }
     await incrementCategoryUse(e.categoryId);
     return id;
+  }
+
+  /// Saves one purchase, paid from one or more accounts, in a single step.
+  /// [replacing] is the entry being edited, if any.
+  Future<void> savePurchase(List<LedgerEntry> parts, {int? replacing}) async {
+    if (parts.isEmpty) return;
+    final db = await database;
+    await db.transaction((txn) async {
+      if (replacing != null) await _deleteEntry(txn, replacing);
+      for (final part in parts) {
+        await txn.insert('ledger_entries', part.toMap());
+        if (part.status == 'paid') {
+          await _adjustBalance(txn, part.sourceId, -part.amount);
+        }
+      }
+    });
+    final first = parts.first;
+    await recordSuggestionUse(first.categoryId, first.name);
+    await incrementCategoryUse(first.categoryId);
   }
 
   Future<int> addIncome(LedgerEntry e) async {
@@ -1182,6 +1257,7 @@ class DatabaseHelper {
       await insertAll('category_budget_months', budgetMonths);
       await insertAll('goals', goals);
     });
+    _changed();
   }
 
   Future<Map<String, Object>> getLedgerBackupData() async {
@@ -1221,7 +1297,10 @@ class DatabaseHelper {
       'UPDATE income_sources SET balance = balance + ? WHERE id = ?',
       [delta, sourceId],
     );
+    _changed();
   }
+
+  static void _changed() => revision.value++;
 
   Future<int> spentThisMonth() async {
     final db = await database;
@@ -1402,7 +1481,9 @@ class DatabaseHelper {
 
   Future<int> addBillTemplate(BillTemplate b) async {
     final db = await database;
-    return db.insert('bill_templates', b.toMap());
+    final id = await db.insert('bill_templates', b.toMap());
+    _changed();
+    return id;
   }
 
   Future<void> updateBillTemplate(BillTemplate b) async {
@@ -1413,11 +1494,74 @@ class DatabaseHelper {
       where: 'id = ?',
       whereArgs: [b.id],
     );
+    _changed();
   }
 
   Future<void> deleteBillTemplate(int id) async {
     final db = await database;
     await db.delete('bill_templates', where: 'id = ?', whereArgs: [id]);
+    _changed();
+  }
+
+  /// Records one due occurrence of an automatic bill and moves its date on.
+  ///
+  /// Both happen in one transaction, so a bill can never be charged twice for
+  /// the same date. Returns false when the account cannot cover it.
+  Future<bool> payAutoBill(BillTemplate bill, {int? fromSourceId}) async {
+    final due = bill.nextDue;
+    if (bill.id == null || due == null) return false;
+    final db = await database;
+    final paid = await db.transaction((txn) async {
+      final rows = await txn.query(
+        'bill_templates',
+        where: 'id = ? AND autoPay = 1',
+        whereArgs: [bill.id],
+        limit: 1,
+      );
+      if (rows.isEmpty) return false;
+      final current = BillTemplate.fromMap(rows.first);
+      if (current.nextDue != due) return false;
+
+      final sourceId = fromSourceId ?? current.sourceId;
+      final taken = await txn.rawUpdate(
+        'UPDATE income_sources SET balance = balance - ? '
+        'WHERE id = ? AND archived = 0 AND balance >= ?',
+        [current.amount, sourceId, current.amount],
+      );
+      if (taken == 0) return false;
+      await txn.insert(
+        'ledger_entries',
+        LedgerEntry(
+          type: 'expense',
+          categoryId: current.categoryId,
+          sourceId: sourceId,
+          amount: current.amount,
+          name: current.name,
+          date: due,
+          billTemplateId: current.id,
+        ).toMap(),
+      );
+      await _moveBillOn(txn, current);
+      return true;
+    });
+    if (paid) _changed();
+    return paid;
+  }
+
+  /// Leaves the current occurrence of an automatic bill unpaid.
+  Future<void> skipAutoBill(BillTemplate bill) async {
+    final db = await database;
+    await _moveBillOn(db, bill);
+    _changed();
+  }
+
+  Future<void> _moveBillOn(DatabaseExecutor db, BillTemplate bill) async {
+    await db.update(
+      'bill_templates',
+      {'nextDue': nextBillDate(bill, after: bill.nextDue!).toIso8601String()},
+      where: 'id = ? AND nextDue = ?',
+      whereArgs: [bill.id, bill.nextDue!.toIso8601String()],
+    );
   }
 
   Future<void> snapshotMonthlyStart() async {
@@ -1552,7 +1696,13 @@ class DatabaseHelper {
     } catch (_) {}
     await _seedDefaults(db);
 
-    await _db?.close();
+    await close();
+    _changed();
+  }
+
+  Future<void> close() async {
+    final open = _db;
     _db = null;
+    await open?.close();
   }
 }

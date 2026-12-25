@@ -2,3 +2,8 @@
 -keep class com.google.** { *; }
 -dontwarn com.google.android.play.core.**
 -keep class com.google.android.play.core.** { *; }
+-keep class com.dexterous.** { *; }
+-keepattributes Signature
+-keepattributes *Annotation*
+-keep class * extends com.google.gson.reflect.TypeToken
+-keep class net.zetetic.** { *; }

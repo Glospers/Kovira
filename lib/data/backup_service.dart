@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../theme/accents.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -11,6 +14,7 @@ import '../widgets/main_shell.dart';
 import 'database_helper.dart';
 import 'encryption_service.dart';
 import 'notification_service.dart';
+import 'secure_store.dart';
 
 class _GoogleAuthClient extends http.BaseClient {
   final Map<String, String> _headers;
@@ -28,6 +32,7 @@ class BackupService {
   BackupService._();
   static final BackupService instance = BackupService._();
 
+  static const _files = MethodChannel('kovira/files');
   static const _driveFileName = 'kovira_backup.enc';
 
   static const _prefsPassphraseKey = 'backup_passphrase_v1';
@@ -62,26 +67,64 @@ class BackupService {
   }
 
   Future<String?> getStoredPassphrase() async {
-    final sp = await SharedPreferences.getInstance();
-    return sp.getString(_prefsPassphraseKey);
+    final stored = await SecureStore.instance.readBackupPassword();
+    if (stored != null) return stored;
+    // Older versions kept it in plain preferences.
+    final prefs = await SharedPreferences.getInstance();
+    final old = prefs.getString(_prefsPassphraseKey);
+    if (old != null) await setStoredPassphrase(old);
+    return old;
   }
 
   Future<void> setStoredPassphrase(String passphrase) async {
-    final sp = await SharedPreferences.getInstance();
-    await sp.setString(_prefsPassphraseKey, passphrase);
+    await SecureStore.instance.writeBackupPassword(passphrase);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_prefsPassphraseKey);
   }
 
-  Future<void> clearStoredPassphrase() async {
-    final sp = await SharedPreferences.getInstance();
-    await sp.remove(_prefsPassphraseKey);
+  /// Shows a small "please wait" dialog while [work] runs.
+  Future<T> _withProgress<T>(
+    BuildContext context,
+    String message,
+    Future<T> Function() work,
+  ) async {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(
+            children: [
+              const SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(strokeWidth: 3),
+              ),
+              const SizedBox(width: 20),
+              Expanded(child: Text(message)),
+            ],
+          ),
+        ),
+      ),
+    );
+    navigator.push(route);
+    try {
+      return await work();
+    } finally {
+      if (route.isActive) navigator.removeRoute(route);
+    }
   }
 
   Future<String> _buildEncryptedBackup(String passphrase) async {
     final json = await _buildBackupJson();
     final plaintext = const JsonEncoder.withIndent('  ').convert(json);
-    return EncryptionService.instance.encryptWithPassphrase(
-      plaintext,
-      passphrase,
+    return Isolate.run(
+      () => EncryptionService.instance.encryptWithPassphrase(
+        plaintext,
+        passphrase,
+      ),
     );
   }
 
@@ -94,104 +137,195 @@ class BackupService {
       if (passphrase == null) {
         throw const _NeedsPassphraseException();
       }
-      final plaintext = EncryptionService.instance.decryptWithPassphrase(
-        trimmed,
-        passphrase,
+      final plaintext = await Isolate.run(
+        () => EncryptionService.instance.decryptWithPassphrase(
+          trimmed,
+          passphrase,
+        ),
       );
-      return jsonDecode(plaintext) as Map<String, dynamic>;
+      return _checkContents(jsonDecode(plaintext));
     }
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      return jsonDecode(trimmed) as Map<String, dynamic>;
-    }
+    if (trimmed.startsWith('{')) return _checkContents(jsonDecode(trimmed));
     final plaintext = await EncryptionService.instance.decryptLegacy(trimmed);
-    return jsonDecode(plaintext) as Map<String, dynamic>;
+    return _checkContents(jsonDecode(plaintext));
+  }
+
+  /// Restoring replaces everything, so anything else must be turned away.
+  static Map<String, dynamic> _checkContents(Object? data) {
+    if (data is Map<String, dynamic> &&
+        data['sources'] is List &&
+        data['entries'] is List) {
+      return data;
+    }
+    throw const FormatException('Not a Kovira backup');
+  }
+
+  /// The text of a picked file, or null when it cannot be a Kovira backup.
+  /// Goes by what is inside, so the file may have any name.
+  static String? readBackup(List<int> bytes) {
+    final String raw;
+    try {
+      raw = utf8.decode(bytes).replaceFirst('\uFEFF', '').trim();
+    } on FormatException {
+      return null;
+    }
+    if (EncryptionService.isPassphraseFormat(raw)) return raw;
+    if (raw.startsWith('{')) {
+      try {
+        _checkContents(jsonDecode(raw));
+        return raw;
+      } on FormatException {
+        return null;
+      }
+    }
+    // The oldest backups are one block of base64: a 16 byte IV, then AES.
+    try {
+      final length = base64.decode(raw).length;
+      return length >= 32 && length % 16 == 0 ? raw : null;
+    } on FormatException {
+      return null;
+    }
   }
 
   Future<void> exportToFile(BuildContext context) async {
     try {
       final passphrase = await _ensurePassphraseForExport(context);
-      if (passphrase == null) return;
+      if (passphrase == null || !context.mounted) return;
+      final body = await _withProgress(
+        context,
+        'Encrypting your backup…',
+        () => _buildEncryptedBackup(passphrase),
+      );
       if (!context.mounted) return;
-      final ts = DateTime.now()
-          .toIso8601String()
-          .replaceAll(':', '-')
-          .substring(0, 19);
-      final fileName = 'kovira_backup_$ts.enc';
-      final body = await _buildEncryptedBackup(passphrase);
-
-      String? savedPath;
-      try {
-        final downloadsDir = Directory('/storage/emulated/0/Download');
-        if (await downloadsDir.exists()) {
-          final file = File('${downloadsDir.path}/$fileName');
-          await file.writeAsString(body);
-          savedPath = file.path;
-        }
-      } catch (_) {}
-
-      final tempDir = await getTemporaryDirectory();
-      final tempFile = File('${tempDir.path}/$fileName');
-      await tempFile.writeAsString(body);
-
+      final day = DateTime.now().toIso8601String().substring(0, 10);
+      final name = await _saveFile(
+        context,
+        'Kovira backup $day.enc',
+        utf8.encode(body),
+      );
       if (!context.mounted) return;
-
-      if (savedPath != null) {
-        showDialog(
-          context: context,
-          builder: (_) => AlertDialog(
-            title: const Text('Backup saved', style: TextStyle(fontSize: 20)),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Saved to Downloads:',
-                  style: TextStyle(fontSize: 15),
+      if (name == null) {
+        _showError(context, 'Backup not saved. No location was chosen.');
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: Icon(Icons.check_circle, color: Accents.green, size: 40),
+          title: const Text('Backup saved'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                name,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  fileName,
-                  style: const TextStyle(fontSize: 13, color: Colors.grey),
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  'Plain JSON — restorable on any phone, after reinstall, '
-                  'or after a phone reset. Treat the file as private; '
-                  'anyone with it can read your records.',
-                  style: TextStyle(fontSize: 13, color: Colors.grey),
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'You can also share it via WhatsApp, email, etc.',
-                  style: TextStyle(fontSize: 14, color: Colors.grey),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Done'),
               ),
-              ElevatedButton.icon(
-                icon: const Icon(Icons.share, size: 18),
-                label: const Text('Share'),
-                onPressed: () async {
-                  Navigator.pop(context);
-                  await Share.shareXFiles([
-                    XFile(tempFile.path),
-                  ], text: 'Kovira backup');
-                },
+              const SizedBox(height: 12),
+              const Text(
+                'Saved where you chose and checked. It opens only with your backup password. You can rename or '
+                'move the file and still restore from it.',
               ),
             ],
           ),
-        );
-      } else {
-        await Share.shareXFiles([XFile(tempFile.path)], text: 'Kovira backup');
-      }
+          actions: [
+            TextButton.icon(
+              icon: const Icon(Icons.share, size: 18),
+              label: const Text('Share a copy'),
+              onPressed: () {
+                Navigator.pop(ctx);
+                _share(name, body);
+              },
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      );
     } catch (e) {
       if (!context.mounted) return;
-      _showError(context, 'Export failed: $e');
+      await _showErrorDialog(
+        context,
+        title: 'Backup not saved',
+        body:
+            'Something went wrong while saving. Try another location.\n\n'
+            '${e is PlatformException ? e.message : e}',
+      );
     }
+  }
+
+  /// Returns the name the file was saved under, or null when cancelled.
+  Future<String?> _saveFile(
+    BuildContext context,
+    String name,
+    Uint8List bytes,
+  ) async {
+    final bool canBrowse;
+    try {
+      return await _files.invokeMethod<String>('save', {
+        'name': name,
+        'bytes': bytes,
+      });
+    } on PlatformException catch (e) {
+      if (e.code != 'no_browser' && e.code != 'needs_name') rethrow;
+      canBrowse = e.code == 'needs_name';
+    }
+    if (!context.mounted) return null;
+    final place = await showDialog<({String name, String folder})>(
+      context: context,
+      builder: (_) => _SavePlaceDialog(
+        name: name,
+        canBrowse: canBrowse,
+        onOpenFilesSettings: () => _files.invokeMethod('openFilesSettings'),
+      ),
+    );
+    if (place == null) return null;
+    if (canBrowse) {
+      final named = place.name.toLowerCase().endsWith('.enc')
+          ? place.name
+          : '${place.name}.enc';
+      return _files.invokeMethod<String>('saveNamed', {
+        'name': named,
+        'bytes': bytes,
+      });
+    }
+    return _files.invokeMethod<String>('saveTo', {
+      'name': place.name,
+      'folder': place.folder,
+      'bytes': bytes,
+    });
+  }
+
+  /// Opens the phone's file browser. Returns null when nothing was opened.
+  Future<Uint8List?> pickFile(BuildContext context) async {
+    try {
+      return await _files.invokeMethod<Uint8List>('open');
+    } on PlatformException catch (e) {
+      if (!context.mounted) return null;
+      await _showErrorDialog(
+        context,
+        title: 'File not opened',
+        body: e.code == 'no_browser'
+            ? 'This phone\'s "Files" app is turned off, so there is no way to '
+                  'pick a file. Turn it on in Settings, Apps, Files, then try '
+                  'again.'
+            : 'The file could not be read. Try copying it to this phone '
+                  'first.\n\n${e.message}',
+      );
+      return null;
+    }
+  }
+
+  Future<void> _share(String name, String body) async {
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/$name');
+    await file.writeAsString(body);
+    await Share.shareXFiles([XFile(file.path)], text: 'Kovira backup');
   }
 
   Future<bool> importFromRaw(BuildContext context, String raw) async {
@@ -200,26 +334,39 @@ class BackupService {
     Map<String, dynamic>? data;
     if (isPwdFormat) {
       passphrase = await getStoredPassphrase();
+      if (!context.mounted) return false;
       if (passphrase != null) {
         try {
-          data = await _decodeBackup(raw, passphrase: passphrase);
+          data = await _withProgress(
+            context,
+            'Opening the backup…',
+            () => _decodeBackup(raw, passphrase: passphrase),
+          );
         } catch (_) {
           passphrase = null;
         }
       }
 
       final hadStored = (await getStoredPassphrase()) != null;
-      final firstMsg = hadStored
-          ? 'That password didn\'t unlock the backup. Try again, or cancel.'
+      const wrongPassword =
+          'That password didn\'t unlock the backup. Try again, or cancel.';
+      var message = hadStored
+          ? wrongPassword
           : 'Enter the backup password used when this backup was made.';
       while (data == null) {
         if (!context.mounted) return false;
-        final entered = await _promptForPassphrase(context, message: firstMsg);
-        if (entered == null) return false;
+        final entered = await _promptForPassphrase(context, message: message);
+        if (entered == null || !context.mounted) return false;
         try {
-          data = await _decodeBackup(raw, passphrase: entered);
+          data = await _withProgress(
+            context,
+            'Opening the backup…',
+            () => _decodeBackup(raw, passphrase: entered),
+          );
           passphrase = entered;
-        } catch (_) {}
+        } catch (_) {
+          message = wrongPassword;
+        }
       }
     } else {
       try {
@@ -425,21 +572,21 @@ class BackupService {
               decoration: BoxDecoration(
                 color: cs.surface,
                 borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: Colors.green, width: 1.5),
+                border: Border.all(color: Accents.green, width: 1.5),
               ),
-              child: const Row(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     Icons.cloud_done_outlined,
                     size: 16,
-                    color: Colors.green,
+                    color: Accents.green,
                   ),
                   SizedBox(width: 8),
                   Text(
                     'Encrypted backup saved to Google Drive',
                     style: TextStyle(
-                      color: Colors.green,
+                      color: Accents.green,
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
                     ),
@@ -493,8 +640,12 @@ class BackupService {
               )
               as drive.Media;
       final chunks = await media.stream.toList();
-      final raw = utf8.decode(chunks.expand((c) => c).toList());
+      final raw = readBackup(chunks.expand((c) => c).toList());
       if (!context.mounted) return;
+      if (raw == null) {
+        _showError(context, 'The file on Google Drive is not a Kovira backup.');
+        return;
+      }
       final ok = await confirmRestore(context);
       if (!ok) return;
       if (!context.mounted) return;
@@ -517,21 +668,21 @@ class BackupService {
                 decoration: BoxDecoration(
                   color: cs.surface,
                   borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: Colors.green, width: 1.5),
+                  border: Border.all(color: Accents.green, width: 1.5),
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
                       Icons.cloud_download_outlined,
                       size: 16,
-                      color: Colors.green,
+                      color: Accents.green,
                     ),
                     SizedBox(width: 8),
                     Text(
                       'Restored from Google Drive',
                       style: TextStyle(
-                        color: Colors.green,
+                        color: Accents.green,
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
                       ),
@@ -562,15 +713,15 @@ class BackupService {
               decoration: BoxDecoration(
                 color: Theme.of(ctx).colorScheme.surface,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.orange, width: 1.5),
+                border: Border.all(color: Accents.orange, width: 1.5),
               ),
-              child: const Row(
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Icon(
                     Icons.warning_amber_rounded,
                     size: 18,
-                    color: Colors.orange,
+                    color: Accents.orange,
                   ),
                   SizedBox(width: 8),
                   Expanded(
@@ -578,7 +729,7 @@ class BackupService {
                       'This will replace all your current data with the '
                       'backup. This cannot be undone.',
                       style: TextStyle(
-                        color: Colors.orange,
+                        color: Accents.orange,
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
                         height: 1.3,
@@ -596,8 +747,8 @@ class BackupService {
               ElevatedButton(
                 onPressed: () => Navigator.pop(context, true),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red,
-                  foregroundColor: Colors.white,
+                  backgroundColor: Accents.red,
+                  foregroundColor: Accents.onAccent,
                 ),
                 child: const Text('Restore'),
               ),
@@ -606,6 +757,15 @@ class BackupService {
         ) ??
         false;
   }
+
+  Future<void> showNotABackup(BuildContext context) => _showErrorDialog(
+    context,
+    title: 'Not a Kovira backup',
+    body:
+        'Nothing was changed. This file was not made by Kovira, or it is '
+        'damaged. Any file name works, so look for the one you saved with '
+        '"Export encrypted backup".',
+  );
 
   void _showError(BuildContext context, String msg) {
     final cs = Theme.of(context).colorScheme;
@@ -622,18 +782,18 @@ class BackupService {
             decoration: BoxDecoration(
               color: cs.surface,
               borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: Colors.red, width: 1.5),
+              border: Border.all(color: Accents.red, width: 1.5),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.error_outline, size: 16, color: Colors.red),
+                Icon(Icons.error_outline, size: 16, color: Accents.red),
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(
                     msg,
-                    style: const TextStyle(
-                      color: Colors.red,
+                    style: TextStyle(
+                      color: Accents.red,
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
                     ),
@@ -800,6 +960,98 @@ class BackupService {
     if (a.length < 4) return 'Use at least 4 characters';
     if (a != b) return 'Passwords do not match';
     return null;
+  }
+}
+
+/// Asks for a name and folder when the phone's file browser is turned off.
+/// Asks for the file name when the phone's file browser cannot, and for one of
+/// two folders when there is no file browser at all.
+class _SavePlaceDialog extends StatefulWidget {
+  final String name;
+  final bool canBrowse;
+  final VoidCallback onOpenFilesSettings;
+
+  const _SavePlaceDialog({
+    required this.name,
+    required this.canBrowse,
+    required this.onOpenFilesSettings,
+  });
+
+  @override
+  State<_SavePlaceDialog> createState() => _SavePlaceDialogState();
+}
+
+class _SavePlaceDialogState extends State<_SavePlaceDialog> {
+  late final _nameCtrl = TextEditingController(text: widget.name);
+  String _folder = 'Download';
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      scrollable: true,
+      title: const Text('Save backup'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _nameCtrl,
+            decoration: const InputDecoration(labelText: 'File name'),
+          ),
+          const SizedBox(height: 16),
+          if (widget.canBrowse)
+            const Text('Next, choose the folder to save it in.')
+          else ...[
+            SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: 'Download', label: Text('Downloads')),
+                ButtonSegment(value: 'Documents', label: Text('Documents')),
+              ],
+              selected: {_folder},
+              onSelectionChanged: (v) => setState(() => _folder = v.first),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'To choose any other folder, turn on the "Files" app that came '
+              'with your phone.',
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: widget.onOpenFilesSettings,
+                child: const Text('Open its settings'),
+              ),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            final name = _nameCtrl.text.trim().replaceAll(
+              RegExp(r'[\\/:*?"<>|]'),
+              '-',
+            );
+            Navigator.pop(context, (
+              name: name.isEmpty ? widget.name : name,
+              folder: _folder,
+            ));
+          },
+          child: Text(widget.canBrowse ? 'Choose folder' : 'Save'),
+        ),
+      ],
+    );
   }
 }
 

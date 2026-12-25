@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../theme/accents.dart';
+import 'package:intl/intl.dart';
 import '../widgets/app_bar_icon_button.dart';
 import '../app.dart';
 import '../data/database_helper.dart';
@@ -7,54 +9,18 @@ import '../models/bill_template.dart';
 import '../models/category.dart';
 import '../models/income_source.dart';
 import '../models/ledger_entry.dart';
-import '../widgets/category_icon.dart';
 import '../utils/emoji_suggestions.dart';
 import '../utils/currency_symbol.dart';
 import '../utils/money_input.dart';
 import '../widgets/live_icon.dart';
 import '../widgets/big_action_button.dart';
-import '../widgets/emoji_picker_sheet.dart';
 import '../widgets/main_menu_sheet.dart';
 import '../widgets/main_shell.dart';
+import '../widgets/bill_attention.dart';
+import 'bill_editor_screen.dart';
 import 'settings_screen.dart';
 import '../tutorial/tutorial_targets.dart';
 import '../tutorial/tutorial_ids.dart';
-import '../tutorial/tutorial_service.dart';
-
-const billIconPalette = [
-  '🧾',
-  '💡',
-  '⚡',
-  '🚰',
-  '🔥',
-  '📶',
-  '📺',
-  '🌐',
-  '🏠',
-  '🏢',
-  '🚗',
-  '⛽',
-  '📱',
-  '☎️',
-  '🎓',
-  '📚',
-  '💳',
-  '💰',
-  '💊',
-  '🏥',
-  '🍽️',
-  '🛒',
-  '🎮',
-  '🎬',
-  '🏋️',
-  '🧘',
-  '🎵',
-  '💼',
-  '🧹',
-  '🔧',
-  '🐶',
-  '✂️',
-];
 
 class BillsScreen extends StatefulWidget {
   const BillsScreen({super.key});
@@ -77,7 +43,6 @@ class _BillsScreenState extends State<BillsScreen>
   List<Category> categories = [];
   List<IncomeSource> sources = [];
   Map<int, int> _billPaymentCounts = {};
-  final FocusNode _amountFocus = FocusNode();
 
   @override
   void initState() {
@@ -437,433 +402,17 @@ class _BillsScreenState extends State<BillsScreen>
   }
 
   Future<void> _addOrEditBill({BillTemplate? existing}) async {
-    final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    final amountCtrl = TextEditingController(
-      text: existing != null && existing.amount > 0
-          ? formatMoneyCompact(existing.amount)
-          : '',
-    );
-    final nameFocus = FocusNode();
-    bool isFixed = existing?.isFixed ?? true;
-    BillCadence cadence = existing?.cadence ?? BillCadence.monthly;
-    String selectedIcon = (existing?.icon ?? '').isEmpty
-        ? '🧾'
-        : existing!.icon;
-    int? selectedCatId =
-        existing?.categoryId ??
-        (categories
-                .where((c) => c.name == 'Bills')
-                .map((c) => c.id)
-                .firstOrNull ??
-            (categories.isNotEmpty ? categories.first.id : null));
-    String? nameError;
-    String? amountError;
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          insetPadding: TutorialService.instance.dialogInsetsFor(
-            TutorialIds.billDialogFields,
-          ),
-          title: Center(
-            child: Text(
-              existing == null ? 'New Bill' : 'Edit Bill',
-              style: const TextStyle(fontSize: 20),
-            ),
-          ),
-          content: SizedBox(
-            width: 320,
-            child: TutorialFireOnMount(
-              messageId: TutorialIds.billDialogFields,
-              pendingDialogKey: 'bill',
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TutorialTarget(
-                      id: TutorialTargetIds.billDialogName,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              EmojiPickerButton(
-                                value: selectedIcon,
-                                tint: Colors.orange,
-                                palette: billIconPalette,
-                                onPicked: (e) =>
-                                    setDlg(() => selectedIcon = e),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: TextField(
-                                  controller: nameCtrl,
-                                  focusNode: nameFocus,
-                                  autofocus: existing == null,
-                                  style: const TextStyle(fontSize: 17),
-                                  textCapitalization: TextCapitalization.words,
-                                  textInputAction: TextInputAction.next,
-                                  decoration: InputDecoration(
-                                    labelText: 'Name',
-                                    hintText: 'Rent, Electricity…',
-                                    errorText: nameError,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          InlineEmojiPalette(
-                            palette: billIconPalette,
-                            selected: selectedIcon,
-                            tint: Colors.orange,
-                            onPicked: (e) => setDlg(() => selectedIcon = e),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (suggestionsForEmoji(selectedIcon).isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      ValueListenableBuilder<String>(
-                        valueListenable: handednessNotifier,
-                        builder: (_, hand, _) => Align(
-                          alignment: hand == 'left'
-                              ? Alignment.centerLeft
-                              : Alignment.centerRight,
-                          child: Text(
-                            'Quick names for $selectedIcon:',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurface.withValues(alpha: 0.6),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      ValueListenableBuilder<String>(
-                        valueListenable: handednessNotifier,
-                        builder: (_, hand, _) => Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          alignment: hand == 'left'
-                              ? WrapAlignment.start
-                              : WrapAlignment.end,
-                          children: suggestionsForEmoji(selectedIcon)
-                            .map(
-                              (s) => GestureDetector(
-                                onTap: () {
-                                  setDlg(() => nameCtrl.text = s);
-                                  WidgetsBinding.instance.addPostFrameCallback((
-                                    _,
-                                  ) {
-                                    _amountFocus.requestFocus();
-                                  });
-                                },
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.orange.withValues(
-                                      alpha: 0.12,
-                                    ),
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(
-                                      color: Colors.orange.withValues(
-                                        alpha: 0.4,
-                                      ),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    s,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    const Text('Type', style: TextStyle(fontSize: 15)),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        ChoiceChip(
-                          label: const Text('Fixed amount'),
-                          selected: isFixed,
-                          onSelected: (_) => setDlg(() => isFixed = true),
-                        ),
-                        ChoiceChip(
-                          label: const Text('Variable'),
-                          selected: !isFixed,
-                          onSelected: (_) => setDlg(() => isFixed = false),
-                        ),
-                      ],
-                    ),
-                    if (isFixed) ...[
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: amountCtrl,
-                        focusNode: _amountFocus,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          signed: false,
-                          decimal: true,
-                        ),
-                        inputFormatters: [MoneyInputFormatter()],
-                        style: const TextStyle(fontSize: 17),
-                        textInputAction: TextInputAction.done,
-                        decoration: InputDecoration(
-                          labelText: 'Amount',
-                          prefixIcon: amountPrefixIcon(context),
-                          errorText: amountError,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    const Text(
-                      'How often does this repeat?',
-                      style: TextStyle(fontSize: 15),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      children: BillCadence.values.map((c) {
-                        return ChoiceChip(
-                          label: Text(billCadenceLabel(c)),
-                          selected: cadence == c,
-                          onSelected: (_) => setDlg(() => cadence = c),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel', style: TextStyle(fontSize: 16)),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                final name = nameCtrl.text.trim();
-                final amt = parseCents(amountCtrl.text) ?? 0;
-                setDlg(() {
-                  nameError = name.isEmpty ? 'Give the bill a name' : null;
-                  amountError = (isFixed && amt <= 0)
-                      ? 'Enter an amount'
-                      : null;
-                });
-                if (nameError != null) {
-                  nameFocus.requestFocus();
-                  return;
-                }
-                if (amountError != null) {
-                  _amountFocus.requestFocus();
-                  return;
-                }
-                Navigator.pop(ctx, true);
-              },
-              child: Text(
-                existing == null ? 'Next →' : 'Save',
-                style: const TextStyle(fontSize: 16),
-              ),
-            ),
-          ],
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => BillEditorScreen(
+          existing: existing,
+          onCreateTag: _createCategoryInline,
         ),
       ),
     );
-
-    if (ok != true) return;
-    final name = nameCtrl.text.trim();
-
-    int? catId = await _pickCategory(initial: selectedCatId);
-    if (catId == null) return;
-
-    final bill = BillTemplate(
-      id: existing?.id,
-      name: name,
-      icon: selectedIcon,
-      categoryId: catId,
-      sourceId: 0,
-      amount: isFixed ? (parseCents(amountCtrl.text) ?? 0) : 0,
-      isFixed: isFixed,
-      cadence: cadence,
-    );
-    final wasFirstBill = existing == null && bills.isEmpty;
-    if (existing == null) {
-      await DatabaseHelper.instance.addBillTemplate(bill);
-    } else {
-      await DatabaseHelper.instance.updateBillTemplate(bill);
-    }
+    if (saved != true || !mounted) return;
     await _load();
-    if (!mounted) return;
-    if (wasFirstBill) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        TutorialService.instance.show(context, TutorialIds.billsCardTapHint);
-      });
-    }
-  }
-
-  Future<int?> _pickCategory({int? initial}) async {
-    int? selected = initial;
-    return showDialog<int?>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: const Center(
-            child: Text('Choose tag', style: TextStyle(fontSize: 20)),
-          ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                InkWell(
-                  onTap: () async {
-                    final navigator = Navigator.of(ctx);
-                    final newId = await _createCategoryInline();
-                    if (newId != null && mounted) {
-                      categories = await DatabaseHelper.instance
-                          .getCategories();
-                      if (!mounted) return;
-                      navigator.pop(newId);
-                    }
-                  },
-                  borderRadius: BorderRadius.circular(10),
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    margin: const EdgeInsets.only(bottom: 4),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      color: Theme.of(ctx).colorScheme.surfaceContainerHighest,
-                      border: Border.all(
-                        color: Theme.of(ctx).colorScheme.outline,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.add_circle_outline,
-                          color: Theme.of(ctx).colorScheme.primary,
-                        ),
-                        const SizedBox(width: 10),
-                        const Text(
-                          'Create new tag',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      children: categories.map((cat) {
-                        final isSel = cat.id == selected;
-                        return InkWell(
-                          onTap: () => setDlg(() => selected = cat.id),
-                          borderRadius: BorderRadius.circular(10),
-                          child: Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
-                            margin: const EdgeInsets.only(top: 4),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(10),
-                              color: isSel
-                                  ? Theme.of(ctx).colorScheme.primaryContainer
-                                  : Theme.of(
-                                      ctx,
-                                    ).colorScheme.surfaceContainerHighest,
-                              border: isSel
-                                  ? Border.all(
-                                      color: Theme.of(ctx).colorScheme.primary,
-                                      width: 2,
-                                    )
-                                  : null,
-                            ),
-                            child: Row(
-                              children: [
-                                RawCategoryIcon(
-                                  icon: cat.icon,
-                                  color: cat.color,
-                                  size: 24,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    cat.name,
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: isSel
-                                          ? FontWeight.w600
-                                          : FontWeight.w400,
-                                      color: isSel
-                                          ? Theme.of(
-                                              ctx,
-                                            ).colorScheme.onPrimaryContainer
-                                          : Theme.of(ctx).colorScheme.onSurface,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                    maxLines: 2,
-                                  ),
-                                ),
-                                if (isSel)
-                                  Icon(
-                                    Icons.check_circle,
-                                    color: Theme.of(ctx).colorScheme.primary,
-                                    size: 22,
-                                  ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, null),
-              child: const Text('Cancel', style: TextStyle(fontSize: 16)),
-            ),
-            ElevatedButton(
-              onPressed: selected == null
-                  ? null
-                  : () => Navigator.pop(ctx, selected),
-              child: const Text('Save bill', style: TextStyle(fontSize: 16)),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   Future<void> _recordBill(BillTemplate bill) async {
@@ -967,7 +516,7 @@ class _BillsScreenState extends State<BillsScreen>
                 children: [
                   Text(
                     'Recording: ${formatMoney(recordAmount)}',
-                    style: const TextStyle(fontSize: 16, color: Colors.orange),
+                    style: TextStyle(fontSize: 16, color: Accents.orange),
                   ),
                   const SizedBox(height: 14),
                   const Text('Deduct from', style: TextStyle(fontSize: 15)),
@@ -1054,6 +603,9 @@ class _BillsScreenState extends State<BillsScreen>
         billTemplateId: bill.id,
       ),
     );
+    if (_countsAsNextPayment(bill)) {
+      await DatabaseHelper.instance.skipAutoBill(bill);
+    }
 
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -1062,10 +614,28 @@ class _BillsScreenState extends State<BillsScreen>
           '${bill.icon} ${bill.name} — '
           '${formatMoney(recordAmount)} recorded from ${selectedSrc!.name}',
         ),
-        backgroundColor: Colors.green,
+        backgroundColor: Accents.green,
       ),
     );
     _load();
+  }
+
+  /// Paying an automatic bill by hand stands in for its next payment when that
+  /// one is overdue or due later in the same week or month.
+  bool _countsAsNextPayment(BillTemplate bill) {
+    final due = bill.nextDue;
+    if (!bill.autoPay || due == null) return false;
+    final now = DateTime.now();
+    final periodEnd = bill.cadence == BillCadence.weekly
+        ? DateTime(now.year, now.month, now.day - now.weekday + 8)
+        : DateTime(now.year, now.month + 1);
+    return due.isBefore(periodEnd);
+  }
+
+  String _autoLabel(BillTemplate bill) {
+    final next = DateFormat('d MMM, HH:mm').format(bill.nextDue!);
+    final account = sources.where((s) => s.id == bill.sourceId).firstOrNull;
+    return 'Automatic · $next${account == null ? '' : ' · ${account.name}'}';
   }
 
   @override
@@ -1084,8 +654,8 @@ class _BillsScreenState extends State<BillsScreen>
             PulsingGlowIcon(
               icon: Icons.receipt_long,
               size: 22,
-              color: Colors.orange,
-              glowColor: Colors.orange,
+              color: Accents.orange,
+              glowColor: Accents.orange,
               maxBlur: 10,
               minOpacity: 0.10,
               maxOpacity: 0.40,
@@ -1119,9 +689,9 @@ class _BillsScreenState extends State<BillsScreen>
                   children: [
                     const Text('🧾', style: TextStyle(fontSize: 48)),
                     const SizedBox(height: 16),
-                    const Text(
+                    Text(
                       'No bills set up yet',
-                      style: TextStyle(fontSize: 18, color: Colors.grey),
+                      style: TextStyle(fontSize: 18, color: Accents.grey),
                     ),
                     const SizedBox(height: 8),
                     Text(
@@ -1139,6 +709,9 @@ class _BillsScreenState extends State<BillsScreen>
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
               children: [
+                const BillAttentionCard(
+                  margin: EdgeInsets.only(bottom: 12),
+                ),
                 Text(
                   'Tap to record, long-press to edit',
                   style: TextStyle(
@@ -1154,9 +727,9 @@ class _BillsScreenState extends State<BillsScreen>
                   final isDark =
                       Theme.of(context).brightness == Brightness.dark;
                   final paidBg = isDark
-                      ? Colors.green.withValues(alpha: 0.22)
-                      : Colors.green.withValues(alpha: 0.16);
-                  final paidBorder = Colors.green.withValues(alpha: 0.55);
+                      ? Accents.green.withValues(alpha: 0.22)
+                      : Accents.green.withValues(alpha: 0.16);
+                  final paidBorder = Accents.green.withValues(alpha: 0.55);
                   final periodLabel = switch (b.cadence) {
                     BillCadence.weekly => 'this week',
                     BillCadence.monthly => 'this month',
@@ -1200,24 +773,49 @@ class _BillsScreenState extends State<BillsScreen>
                               color: cs.onSurface.withValues(alpha: 0.5),
                             ),
                           ),
+                          if (b.autoPay && b.nextDue != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.autorenew,
+                                    size: 14,
+                                    color: cs.primary,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      _autoLabel(b),
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: cs.primary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           if (paidCount > 0)
                             Padding(
                               padding: const EdgeInsets.only(top: 4),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(
+                                  Icon(
                                     Icons.check_circle,
                                     size: 14,
-                                    color: Colors.green,
+                                    color: Accents.green,
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
                                     'Paid ${paidCount}x $periodLabel',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w700,
-                                      color: Colors.green,
+                                      color: Accents.green,
                                     ),
                                   ),
                                 ],
@@ -1231,13 +829,13 @@ class _BillsScreenState extends State<BillsScreen>
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.green,
+                          color: Accents.green,
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
                           b.isFixed ? 'Record' : 'Enter',
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: Accents.onAccent,
                             fontSize: 15,
                             fontWeight: FontWeight.w500,
                           ),
@@ -1260,9 +858,9 @@ class _BillsScreenState extends State<BillsScreen>
                                   onTap: () => Navigator.pop(context, 'edit'),
                                 ),
                                 ListTile(
-                                  leading: const Icon(
+                                  leading: Icon(
                                     Icons.delete,
-                                    color: Colors.red,
+                                    color: Accents.red,
                                     size: 24,
                                   ),
                                   title: const Text(
@@ -1299,7 +897,7 @@ class _BillsScreenState extends State<BillsScreen>
           id: TutorialTargetIds.billsAddBtn,
           child: BigActionButton(
             icon: Icons.receipt_long,
-            tint: Colors.orange,
+            tint: Accents.orange,
             tooltip: 'Add bill · swipe up for menu',
             onTap: _addOrEditBill,
             onSwipeUp: () =>

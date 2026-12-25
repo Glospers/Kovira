@@ -1,7 +1,9 @@
-import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import '../theme/accents.dart';
 import 'package:flutter/services.dart';
 import '../screens/home_screen.dart';
 import '../screens/income_sources_screen.dart';
@@ -11,11 +13,16 @@ import '../screens/category_editor_screen.dart';
 import '../screens/budget_screen.dart';
 import '../screens/goals_screen.dart';
 import '../app.dart';
+import '../data/auto_bill_service.dart';
+import '../data/database_vault.dart';
 import '../data/settings_service.dart';
+import '../models/bill_template.dart';
 import '../tutorial/tutorial_ids.dart';
 import '../tutorial/tutorial_nav_observer.dart';
 import '../tutorial/tutorial_service.dart';
 import '../tutorial/tutorial_targets.dart';
+import '../utils/money_input.dart';
+import 'bill_attention.dart';
 import 'live_icon.dart';
 import 'main_menu_sheet.dart';
 import 'main_tab_bar.dart';
@@ -205,14 +212,13 @@ class MainShell extends StatefulWidget {
 }
 
 class MainShellState extends State<MainShell>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   static const int _initialPage = 3;
   late final PageController _pageCtrl = PageController(
     initialPage: _initialPage,
   );
   bool _dashboardSwipeLocked = false;
-  bool _pageSwipeGuardLocked = false;
-  Timer? _pageSwipeGuardTimer;
+  late final AppLifecycleListener _lifecycle;
   Drag? _bottomBarDrag;
 
   late final AnimationController _jumpFade = AnimationController(
@@ -220,12 +226,22 @@ class MainShellState extends State<MainShell>
     duration: const Duration(milliseconds: 180),
   );
 
+  /// Moves the pages towards the finger while it slides along the tab bar.
+  late final Ticker _slide;
+  Duration _slideTime = Duration.zero;
+  double _slideTo = 0;
+
   DateTime? _lastBackPress;
 
   final List<MainScreen> _history = <MainScreen>[];
   MainScreen _current = MainScreen.dashboard;
 
-  bool _navigationInFlight = false;
+  final _SwipeTracker _swipes = _SwipeTracker(_initialPage);
+  late final ScrollPhysics _pagePhysics = _ShellPageScrollPhysics(_swipes);
+
+  /// Rises with every jump, so a newer one replaces an older one mid-flight.
+  int _navigation = 0;
+  bool _navigating = false;
 
   MainScreen? get backTarget => _history.isNotEmpty ? _history.last : null;
 
@@ -267,28 +283,38 @@ class MainShellState extends State<MainShell>
     bool animate = true,
     bool fade = false,
     bool goingBack = false,
+    Curve curve = Curves.easeInOutCubic,
   }) async {
-    if (s == _current || _navigationInFlight || !_pageCtrl.hasClients) return;
-    _navigationInFlight = true;
+    _stopSlide();
+    if (!_pageCtrl.hasClients) return;
+    if (s == _current && !_navigating && _swipes.target == indexOf(s)) return;
+    if (_navigating && _swipes.target == indexOf(s)) return;
+    final navigation = ++_navigation;
+    _navigating = true;
     final i = indexOf(s);
-    final distance = (i - indexOf(_current)).abs();
+    final distance = ((_pageCtrl.page ?? i.toDouble()) - i).abs();
+    _swipes.target = i;
     try {
       if (animate) {
         await _pageCtrl.animateToPage(
           i,
-          duration: Duration(milliseconds: (210 + 45 * distance).clamp(255, 450)),
-          curve: Curves.easeInOutCubic,
+          duration: Duration(
+            milliseconds: (210 + 45 * distance).round().clamp(255, 450),
+          ),
+          curve: curve,
         );
       } else if (fade) {
-        await _jumpFade.forward(from: 0).orCancel;
-        if (!mounted) return;
+        await _jumpFade.forward(from: _jumpFade.value).orCancel;
+        if (!mounted || navigation != _navigation) return;
         _pageCtrl.jumpToPage(i);
-        await _jumpFade.reverse().orCancel;
+        _jumpFade.reverse();
       } else {
         _pageCtrl.jumpToPage(i);
       }
 
-      if (!mounted || !_pageCtrl.hasClients) return;
+      if (!mounted || navigation != _navigation || !_pageCtrl.hasClients) {
+        return;
+      }
       final position = _pageCtrl.page;
       if (position != null && (position - i).abs() < 0.001) {
         _commitPage(s, goingBack: goingBack);
@@ -296,8 +322,51 @@ class MainShellState extends State<MainShell>
     } on TickerCanceled {
       return;
     } finally {
-      _navigationInFlight = false;
+      if (navigation == _navigation) _navigating = false;
     }
+  }
+
+  /// Shows the pages at [position], a page index that can fall between two.
+  void slideTo(double position) {
+    if (_shellSwipeLocked || !_pageCtrl.hasClients) return;
+    _slideTo = position;
+    if (_slide.isActive) return;
+    // Pages that are only passed on the way must not count as visited.
+    _navigation++;
+    _navigating = true;
+    _slideTime = Duration.zero;
+    _swipes.held = true;
+    _slide.start();
+  }
+
+  void _stopSlide() {
+    _slide.stop();
+    _swipes.held = false;
+  }
+
+  void _onSlideTick(Duration elapsed) {
+    if (!_pageCtrl.hasClients) return;
+    final ms = (elapsed - _slideTime).inMicroseconds / 1000;
+    _slideTime = elapsed;
+    final page = _pageCtrl.page ?? _slideTo;
+    final gap = _slideTo - page;
+    if (gap == 0) return;
+    // Closing most of the gap each frame hides the jump when the finger lands
+    // far from the open page.
+    final next = gap.abs() < 0.002
+        ? _slideTo
+        : page + gap * (1 - math.exp(-ms / 30));
+    final position = _pageCtrl.position;
+    position.jumpTo(next * position.viewportDimension);
+  }
+
+  /// Settles on [target] after [slideTo].
+  Future<void> endSlide(MainScreen target) {
+    if (_slide.isActive) {
+      _navigating = false;
+      _swipes.target = -1;
+    }
+    return _navigateTo(target, curve: Curves.easeOutCubic);
   }
 
   void back() {
@@ -305,25 +374,35 @@ class MainShellState extends State<MainShell>
     if (target != null) _navigateTo(target, goingBack: true);
   }
 
-  bool _onPageSettled(ScrollEndNotification notification) {
+  bool _onScroll(ScrollNotification notification) {
     final metrics = notification.metrics;
-    if (_navigationInFlight || notification.depth != 0 || metrics is! PageMetrics) {
-      return false;
+    if (notification.depth != 0 || metrics is! PageMetrics) return false;
+    if (notification is ScrollStartNotification &&
+        notification.dragDetails != null) {
+      // A finger takes over from whatever was moving the pages.
+      _stopSlide();
+      _navigation++;
+      _navigating = false;
+      _swipes.beginDrag();
+    } else if (notification is ScrollEndNotification && !_navigating) {
+      final page = metrics.page;
+      // Touching the screen also ends a scroll. Only a page at rest counts.
+      if (page != null && (page - page.round()).abs() < 0.01) {
+        _swipes.target = page.round();
+        _commitPage(_screenAt(page.round()));
+      }
     }
-    final page = metrics.page;
-    if (page != null) _commitPage(_screenAt(page.round()));
     return false;
   }
 
   void _commitPage(MainScreen next, {bool goingBack = false}) {
     if (next == _current) return;
-    if (goingBack) {
+    if (goingBack && _history.isNotEmpty) {
       _history.removeLast();
     } else {
       _history.add(_current);
     }
     setState(() => _current = next);
-    _armPageSwipeGuard();
     MainShell.currentScreen = next;
     TutorialNavObserver.instance.notifyDismiss();
 
@@ -358,26 +437,12 @@ class MainShellState extends State<MainShell>
     setState(() => _dashboardSwipeLocked = locked);
   }
 
-  void _armPageSwipeGuard() {
-    _pageSwipeGuardTimer?.cancel();
-    if (!_pageSwipeGuardLocked) {
-      setState(() => _pageSwipeGuardLocked = true);
-    }
-    _pageSwipeGuardTimer = Timer(const Duration(milliseconds: 220), () {
-      if (!mounted) return;
-      if (_pageSwipeGuardLocked) {
-        setState(() => _pageSwipeGuardLocked = false);
-      }
-    });
-  }
-
   bool _tutorialActive = false;
 
-  bool get _shellSwipeLocked =>
-      _dashboardSwipeLocked || _pageSwipeGuardLocked;
+  bool get _shellSwipeLocked => _dashboardSwipeLocked;
 
   void _startBottomBarDrag(DragStartDetails details) {
-    if (_navigationInFlight || _shellSwipeLocked || !_pageCtrl.hasClients) return;
+    if (_shellSwipeLocked || !_pageCtrl.hasClients) return;
     _bottomBarDrag = _pageCtrl.position.drag(
       details,
       () => _bottomBarDrag = null,
@@ -395,13 +460,68 @@ class MainShellState extends State<MainShell>
   void initState() {
     super.initState();
     MainShell._activeState = this;
+    _slide = createTicker(_onSlideTick);
     TutorialService.instance.isActive.addListener(_onTutorialActiveChanged);
+    _lifecycle = AppLifecycleListener(
+      onResume: AutoBillService.instance.run,
+      onRestart: _remindUnpaidBills,
+    );
+    AutoBillService.instance.onPaid = _onBillsPaid;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _maybeFireTutorialFor(_current);
+      _checkBills();
     });
   }
+
+  Future<void> _checkBills() async {
+    AutoBillService.instance.start();
+    if (await DatabaseVault.takeLostKeyNotice() && mounted) {
+      await _showLostKeyNotice();
+    }
+    await _remindUnpaidBills();
+  }
+
+  /// Brings unpaid bills up each time the app is opened, unless a form or
+  /// dialog is already on top.
+  Future<void> _remindUnpaidBills() async {
+    await AutoBillService.instance.run();
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    if (AutoBillService.instance.needsAttention.value.isNotEmpty) {
+      await showBillsNeedingAttention(context);
+    }
+  }
+
+  void _onBillsPaid(List<BillTemplate> paid) {
+    if (!mounted) return;
+    _refreshAll();
+    final first = paid.first;
+    final message = paid.length == 1
+        ? '${first.icon} ${first.name} paid automatically: '
+              '${formatMoney(first.amount)}'
+        : '${paid.length} bills paid automatically';
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _showLostKeyNotice() => showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Your records could not be opened'),
+      content: const Text(
+        'The records on this phone were locked with a key that is no longer '
+        'here. This can happen when app data is copied from another phone.\n\n'
+        'To get them back, open Settings, then Backup & Restore, and restore '
+        'your latest backup.',
+      ),
+      actions: [
+        ElevatedButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('OK'),
+        ),
+      ],
+    ),
+  );
 
   void _refreshAll() {
     final keys = [
@@ -441,7 +561,6 @@ class MainShellState extends State<MainShell>
   }
 
   void fireCurrentPagePrimaryAction() {
-    if (_navigationInFlight) return;
     final s = _stateForPage(_current);
     if (s is ShellPrimaryAction) {
       (s as ShellPrimaryAction).firePrimaryAction();
@@ -466,10 +585,12 @@ class MainShellState extends State<MainShell>
   void dispose() {
     if (MainShell._activeState == this) MainShell._activeState = null;
     TutorialService.instance.isActive.removeListener(_onTutorialActiveChanged);
-    _pageSwipeGuardTimer?.cancel();
+    _lifecycle.dispose();
+    AutoBillService.instance.stop();
     _cancelBottomBarDrag();
     _pageCtrl.dispose();
     _jumpFade.dispose();
+    _slide.dispose();
     super.dispose();
   }
 
@@ -508,7 +629,7 @@ class MainShellState extends State<MainShell>
   }
 
   void _handleSystemPop() {
-    if (_tutorialActive || _navigationInFlight) return;
+    if (_tutorialActive) return;
     if (_history.isNotEmpty) {
       back();
       return;
@@ -523,7 +644,7 @@ class MainShellState extends State<MainShell>
       _lastBackPress = now;
       if (mounted) {
         final cs = Theme.of(context).colorScheme;
-        const orange = Colors.orange;
+        final orange = Accents.orange;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: Colors.transparent,
@@ -545,9 +666,9 @@ class MainShellState extends State<MainShell>
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.exit_to_app, size: 16, color: orange),
+                    Icon(Icons.exit_to_app, size: 16, color: orange),
                     const SizedBox(width: 8),
-                    const Text(
+                    Text(
                       'Press back again to exit',
                       style: TextStyle(
                         color: orange,
@@ -571,13 +692,15 @@ class MainShellState extends State<MainShell>
   Widget build(BuildContext context) {
     final body = Stack(
       children: [
-        NotificationListener<ScrollEndNotification>(
-          onNotification: _onPageSettled,
+        NotificationListener<ScrollNotification>(
+          onNotification: _onScroll,
           child: PageView(
             controller: _pageCtrl,
+            // The built-in snapping would override _pagePhysics, which snaps too.
+            pageSnapping: false,
             physics: _shellSwipeLocked && _bottomBarDrag == null
                 ? const NeverScrollableScrollPhysics()
-                : const _ShellPageScrollPhysics(),
+                : _pagePhysics,
             children: [
               RecordsScreen(key: _recordsKey),
               BudgetScreen(key: _budgetKey),
@@ -652,20 +775,70 @@ class MainShellState extends State<MainShell>
   }
 }
 
+/// Remembers which page the shell is heading for.
+class _SwipeTracker {
+  _SwipeTracker(this.target) : _origin = target;
+
+  int target;
+  int _origin;
+
+  /// True while a finger on the tab bar holds the pages in place.
+  bool held = false;
+
+  void beginDrag() => _origin = target;
+}
+
+/// Counts each swipe from the page the last one was heading for, so quick
+/// swipes add up instead of being absorbed by the running animation.
 class _ShellPageScrollPhysics extends PageScrollPhysics {
-  const _ShellPageScrollPhysics({super.parent});
+  final _SwipeTracker swipes;
+
+  const _ShellPageScrollPhysics(this.swipes, {super.parent});
 
   @override
   _ShellPageScrollPhysics applyTo(ScrollPhysics? ancestor) {
-    return _ShellPageScrollPhysics(parent: buildParent(ancestor));
+    return _ShellPageScrollPhysics(swipes, parent: buildParent(ancestor));
+  }
+
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) {
+    if (swipes.held) return null;
+    if (position is! PageMetrics || position.viewportDimension <= 0) {
+      return super.createBallisticSimulation(position, velocity);
+    }
+    final tolerance = toleranceFor(position);
+    final extent = position.viewportDimension;
+    final page = position.pixels / extent;
+    final last = (position.maxScrollExtent / extent).round();
+    final int target;
+    if (velocity > tolerance.velocity) {
+      target = math.max(swipes._origin + 1, page.floor());
+    } else if (velocity < -tolerance.velocity) {
+      target = math.min(swipes._origin - 1, page.ceil());
+    } else {
+      target = page.round();
+    }
+    swipes.target = target.clamp(0, last);
+    final pixels = swipes.target * extent;
+    if ((pixels - position.pixels).abs() < tolerance.distance) return null;
+    return ScrollSpringSimulation(
+      spring,
+      position.pixels,
+      pixels,
+      velocity,
+      tolerance: tolerance,
+    );
   }
 
   @override
   double get dragStartDistanceMotionThreshold => 18.0;
 
   @override
-  double get minFlingDistance => 24.0;
+  double get minFlingDistance => 18.0;
 
   @override
-  double get minFlingVelocity => 550.0;
+  double get minFlingVelocity => 300.0;
 }

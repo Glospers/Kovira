@@ -36,8 +36,9 @@ neatly into what existing apps expect.
   monthly reminder so you don't forget the days they normally arrive.
 
 - **Bills that know the difference.** Fixed bills record instantly. Variable
-  bills ask the amount each time. You decide which account pays, at the
-  moment of payment, not at setup.
+  bills ask the amount each time. You decide which account pays at the
+  moment of payment, or have fixed bills paid automatically on a day and
+  time you set. If the account is short, nothing is taken and Kovira asks.
 
 - **Goals tied to real money.** Set a savings goal, contribute from any
   account, watch the balance drop and the goal fill up. Withdraw to any
@@ -51,15 +52,15 @@ neatly into what existing apps expect.
   fire the first time you touch each feature. Skip them entirely from the
   welcome screen if you'd rather dive in.
 
-- **Offline-first. No account required.** Your data lives in a local SQLite
-  database on your phone. No signup, no cloud dependency, no harvesting.
+- **Offline-first. No account required.** Your data lives in an
+  encrypted database on your phone. No signup, no cloud dependency, no harvesting.
 
 ## Backup and restore
 
 Backups are optional and go to one of two places:
 
-- **File** - saves an encrypted file to your Downloads folder. Share it
-  through any messenger or keep it wherever you trust.
+- **File** - saves an encrypted file wherever you choose, under any name
+  you like. Share it through any messenger or keep it wherever you trust.
 - **Google Drive** - encrypted copy stored in your own Drive. Restore
   anywhere you sign in with the same Google account.
 
@@ -107,10 +108,11 @@ No permission is requested unless you actually use the feature it powers.
 ## Tech stack
 
 - **Flutter** - single codebase, fast iteration
-- **SQLite** via `sqflite` - local-first storage, integer-cents money
+- **SQLite** via `sqflite_sqlcipher` - encrypted local-first storage, integer-cents money
   representation
 - **Google Drive API** - user-owned encrypted backups
-- **Material 3** - light and dark themes with adaptive colour accents
+- **Material 3** - built-in light and dark themes, including Rosé Pine,
+  Catppuccin, Nord and more
 - No third-party analytics, crash reporters, or ad SDKs
 
 Bugs and feature requests go in [Issues](https://github.com/Glospers/Kovira/issues).

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import '../theme/accents.dart';
 import 'package:intl/intl.dart';
 import '../app.dart';
 import '../data/database_helper.dart';
+import '../data/settings_service.dart';
 import '../models/category.dart';
 import '../models/income_source.dart';
 import '../models/ledger_entry.dart';
@@ -9,6 +11,7 @@ import '../widgets/category_icon.dart';
 import '../utils/emoji_suggestions.dart';
 import '../utils/currency_symbol.dart';
 import '../utils/money_input.dart';
+import '../utils/split_payment.dart';
 import '../tutorial/learn_service.dart';
 import '../tutorial/tutorial_ids.dart';
 import '../tutorial/tutorial_service.dart';
@@ -30,6 +33,9 @@ class _AddEntryScreenState extends State<AddEntryScreen>
   String _status = 'paid';
   bool _statusChosen = false;
   IncomeSource? _src;
+
+  /// Accounts that cover what [_src] cannot, in the order they are used.
+  final List<IncomeSource> _extraSources = [];
   Category? _cat;
   String _name = '';
   int _amount = 0;
@@ -48,6 +54,10 @@ class _AddEntryScreenState extends State<AddEntryScreen>
   final _amountFocus = FocusNode();
   final _scrollCtrl = ScrollController();
   final _nameSuggestionsKey = GlobalKey();
+  final _sectionKeys = {for (final p in _Phase.values) p: GlobalKey()};
+
+  final bool _onePage = entryStyleNotifier.value == EntryStyle.onePage;
+  bool _saving = false;
 
   bool get _hasClearedDue => (widget.existing?.paidAmount ?? 0) > 0;
 
@@ -55,6 +65,7 @@ class _AddEntryScreenState extends State<AddEntryScreen>
   void initState() {
     super.initState();
     _date = widget.existing?.date ?? DateTime.now();
+    if (_onePage) _statusChosen = true;
     _loadData();
     _nameFocus.addListener(_onNameFocusChange);
     if (widget.existing == null) {
@@ -68,7 +79,7 @@ class _AddEntryScreenState extends State<AddEntryScreen>
   }
 
   void _onNameFocusChange() {
-    if (!_nameFocus.hasFocus) return;
+    if (_onePage || !_nameFocus.hasFocus) return;
     _scheduleScrollToBottom();
   }
 
@@ -101,48 +112,50 @@ class _AddEntryScreenState extends State<AddEntryScreen>
   }
 
   Future<void> _runDialogTutorialChain() async {
-    final svc = TutorialService.instance;
-    await svc.show(
-      context,
-      TutorialIds.learnExpenseDialogIntro,
-      force: true,
-      forced: false,
+    await _explain(
+      _onePage
+          ? TutorialIds.learnExpenseDialogOnePage
+          : TutorialIds.learnExpenseDialogIntro,
     );
     if (!mounted) return;
-    await svc.show(
-      context,
-      TutorialIds.learnExpenseDialogPaidDue,
-      force: true,
-      forced: false,
-    );
-    if (!mounted) return;
-    await svc.show(
-      context,
-      TutorialIds.learnExpenseDialogSource,
-      force: true,
-      forced: false,
-    );
-    if (!mounted) return;
-    await svc.show(
-      context,
-      TutorialIds.learnExpenseDialogTag,
-      force: true,
-      forced: false,
-    );
-    if (!mounted) return;
-    await svc.show(
-      context,
-      TutorialIds.learnExpenseDialogAmount,
-      force: true,
-      forced: false,
-    );
-    if (!mounted) return;
-    await svc.show(
-      context,
-      TutorialIds.learnExpenseDialogName,
-      force: true,
-      forced: false,
-    );
+    if (!_onePage) {
+      // The other questions are explained as the user reaches them.
+      _tourRunning = true;
+      return _explainPhase(_phase);
+    }
+    for (final phase in _Phase.values) {
+      final section = _sectionKeys[phase]!.currentContext;
+      if (section == null || !section.mounted) continue;
+      FocusScope.of(context).unfocus();
+      await Scrollable.ensureVisible(
+        section,
+        alignment: 0.1,
+        duration: const Duration(milliseconds: 260),
+      );
+      if (!mounted) return;
+      await _explainPhase(phase);
+      if (!mounted) return;
+    }
+  }
+
+  bool _tourRunning = false;
+
+  Future<void> _explain(String id) =>
+      TutorialService.instance.show(context, id, force: true, forced: false);
+
+  Future<void> _explainPhase(_Phase phase) async {
+    await _explain(switch (phase) {
+      _Phase.paidOrDue => TutorialIds.learnExpenseDialogPaidDue,
+      _Phase.source => TutorialIds.learnExpenseDialogSource,
+      _Phase.category => TutorialIds.learnExpenseDialogTag,
+      _Phase.amount => TutorialIds.learnExpenseDialogAmount,
+      _Phase.name => TutorialIds.learnExpenseDialogName,
+    });
+    if (_onePage || phase != _Phase.amount) return;
+    // Step by step, the name is offered next to the amount.
+    if (mounted && _phase == _Phase.amount && _name.isEmpty) {
+      await _explain(TutorialIds.learnExpenseDialogName);
+    }
   }
 
   @override
@@ -187,7 +200,9 @@ class _AddEntryScreenState extends State<AddEntryScreen>
 
   _Phase _nextOf(_Phase cur) {
     if (cur == _Phase.paidOrDue) {
-      return _status == 'due' || _hasClearedDue ? _Phase.category : _Phase.source;
+      return _status == 'due' || _hasClearedDue
+          ? _Phase.category
+          : _Phase.source;
     }
     if (cur == _Phase.source) return _Phase.category;
 
@@ -198,6 +213,12 @@ class _AddEntryScreenState extends State<AddEntryScreen>
 
   void _maybeTriggerTutorial(_Phase phase) {
     if (!mounted) return;
+    if (_tourRunning) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _explainPhase(phase);
+      });
+      return;
+    }
     String? tutorialId;
 
     switch (phase) {
@@ -230,13 +251,37 @@ class _AddEntryScreenState extends State<AddEntryScreen>
     if (cur == _Phase.amount) return _Phase.category;
     if (cur == _Phase.name) return _Phase.category;
     if (cur == _Phase.category) {
-      return _status == 'due' || _hasClearedDue ? _Phase.paidOrDue : _Phase.source;
+      return _status == 'due' || _hasClearedDue
+          ? _Phase.paidOrDue
+          : _Phase.source;
     }
     if (cur == _Phase.source) return _Phase.paidOrDue;
     return _Phase.paidOrDue;
   }
 
+  /// The money the user can spend from [s]. An entry being edited gives its
+  /// own amount back first.
+  int _available(IncomeSource s) {
+    final old = widget.existing;
+    final refund = old != null && old.status == 'paid' && old.sourceId == s.id
+        ? old.amount
+        : 0;
+    return s.balance + refund;
+  }
+
+  bool get _paysFromAccount => _status != 'due' && !_hasClearedDue;
+
+  List<IncomeSource> get _payers => [if (_src != null) _src!, ..._extraSources];
+
+  void _selectSource(IncomeSource s) {
+    setState(() {
+      _src = s;
+      _extraSources.removeWhere((e) => e.id == s.id);
+    });
+  }
+
   void _advance() {
+    if (_onePage) return;
     final next = _nextOf(_phase);
     setState(() => _phase = next);
 
@@ -249,6 +294,10 @@ class _AddEntryScreenState extends State<AddEntryScreen>
   }
 
   void _editChip(_Phase target) {
+    if (_onePage) {
+      _showSection(target);
+      return;
+    }
     FocusScope.of(context).unfocus();
     setState(() => _phase = target);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -258,8 +307,21 @@ class _AddEntryScreenState extends State<AddEntryScreen>
     });
   }
 
+  void _showSection(_Phase target) {
+    FocusScope.of(context).unfocus();
+    final section = _sectionKeys[target]!.currentContext;
+    if (section == null) return;
+    Scrollable.ensureVisible(
+      section,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOut,
+    );
+    if (target == _Phase.name) _nameFocus.requestFocus();
+    if (target == _Phase.amount) _amountFocus.requestFocus();
+  }
+
   bool _back() {
-    if (_phase == _Phase.paidOrDue) return false;
+    if (_onePage || _phase == _Phase.paidOrDue) return false;
     FocusScope.of(context).unfocus();
     setState(() => _phase = _prevOf(_phase));
     return true;
@@ -275,6 +337,7 @@ class _AddEntryScreenState extends State<AddEntryScreen>
   }
 
   void _ensureFieldVisible(BuildContext ctx) {
+    if (_onePage) return;
     Future<void>.delayed(const Duration(milliseconds: 320), () {
       if (!mounted) return;
       final suggestCtx = _nameSuggestionsKey.currentContext;
@@ -299,56 +362,82 @@ class _AddEntryScreenState extends State<AddEntryScreen>
   }
 
   Future<void> _save() async {
-    _amount = parseCents(_amountCtrl.text) ?? _amount;
-    if (_cat == null) {
-      _snack('Pick a tag for this expense.');
+    if (_saving) return;
+    _saving = true;
+    try {
+      await _checkAndSave();
+    } finally {
+      _saving = false;
+    }
+  }
+
+  Future<void> _checkAndSave() async {
+    _amount = parseCents(_amountCtrl.text) ?? 0;
+    if (_paysFromAccount && _src == null) {
+      _snack('Pick which account you paid from.');
+      if (_onePage) _showSection(_Phase.source);
       return;
     }
-    if (_status != 'due' && !_hasClearedDue && _src == null) {
-      _snack('Pick which income source you paid from.');
+    if (_cat == null) {
+      _snack('Pick a tag for this expense.');
+      if (_onePage) _showSection(_Phase.category);
       return;
     }
     if (_amount <= 0) {
       setState(() => _amountError = 'Enter an amount');
+      if (_onePage) {
+        _showSection(_Phase.amount);
+      } else {
+        _amountFocus.requestFocus();
+      }
       return;
     }
     if (_amountError != null) setState(() => _amountError = null);
-    final name = _name.isEmpty ? (_cat?.name ?? 'Expense') : _name;
-    final srcId = _hasClearedDue
-        ? widget.existing!.sourceId
-        : _status == 'due'
-        ? (_sources.isNotEmpty ? _sources.first.id! : 1)
-        : _src!.id!;
-    final entry = LedgerEntry(
-      id: widget.existing?.id,
+
+    final old = widget.existing;
+    final db = DatabaseHelper.instance;
+    LedgerEntry entry(int sourceId, int amount, {int? id}) => LedgerEntry(
+      id: id,
       type: 'expense',
-      categoryId: _cat?.id ?? 1,
-      sourceId: srcId,
-      amount: _amount,
-      name: name,
+      categoryId: _cat!.id!,
+      sourceId: sourceId,
+      amount: amount,
+      name: _name.isEmpty ? _cat!.name : _name,
       date: _date,
       status: _status,
+      billTemplateId: old?.billTemplateId,
+      note: old?.note ?? '',
     );
-    final db = DatabaseHelper.instance;
+
     if (_hasClearedDue) {
-      final paid = widget.existing!.paidAmount;
+      final paid = old!.paidAmount;
       if (_amount < paid) {
         setState(
           () => _amountError = '${formatMoney(paid)} has already been paid',
         );
         return;
       }
-      final saved = await db.updateDueWithPayments(entry);
+      final saved = await db.updateDueWithPayments(
+        entry(old.sourceId, _amount, id: old.id),
+      );
       if (!mounted) return;
       if (!saved) {
         _snack('This due changed. Reopen it to edit the latest amount.');
         return;
       }
     } else {
-      if (widget.existing != null) {
-        await db.deleteEntry(widget.existing!.id!);
+      final List<LedgerEntry> parts;
+      if (_status == 'due') {
+        parts = [entry(_sources.firstOrNull?.id ?? 1, _amount)];
+      } else {
+        final payers = _payers;
+        final shares = splitPayment(_amount, payers.map(_available).toList());
+        parts = [
+          for (var i = 0; i < payers.length; i++)
+            if (shares[i] > 0) entry(payers[i].id!, shares[i]),
+        ];
       }
-      await db.addExpense(entry);
+      await db.savePurchase(parts, replacing: old?.id);
     }
     if (!mounted) return;
     Navigator.pop(context, true);
@@ -373,7 +462,7 @@ class _AddEntryScreenState extends State<AddEntryScreen>
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: _phase == _Phase.paidOrDue,
+      canPop: _onePage || _phase == _Phase.paidOrDue,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
@@ -391,12 +480,12 @@ class _AddEntryScreenState extends State<AddEntryScreen>
                 },
               ),
 
-              const Padding(
+              Padding(
                 padding: EdgeInsets.only(right: 4),
                 child: Icon(
                   Icons.shopping_bag_outlined,
                   size: 26,
-                  color: Color(0xFFB71C1C),
+                  color: Accents.expense,
                 ),
               ),
             ],
@@ -414,11 +503,11 @@ class _AddEntryScreenState extends State<AddEntryScreen>
             IconButton(
               tooltip: 'Tap to learn this dialog',
               onPressed: _runDialogTutorial,
-              icon: const PulsingGlowIcon(
+              icon: PulsingGlowIcon(
                 icon: Icons.school_outlined,
                 size: 24,
-                color: Color(0xFFFFA000),
-                glowColor: Color(0xFFFFA000),
+                color: Accents.learn,
+                glowColor: Accents.learn,
                 maxBlur: 14,
                 minOpacity: 0.30,
                 maxOpacity: 0.75,
@@ -436,9 +525,18 @@ class _AddEntryScreenState extends State<AddEntryScreen>
                 child: SingleChildScrollView(
                   controller: _scrollCtrl,
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                  child: _buildBody(),
+                  child: _onePage ? _buildOnePage() : _buildBody(),
                 ),
               ),
+              if (_onePage || _phase == _Phase.amount || _phase == _Phase.name)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: _primaryButton(
+                    widget.existing == null ? 'Save' : 'Update',
+                    _submit,
+                    big: true,
+                  ),
+                ),
             ],
           ),
         ),
@@ -462,8 +560,12 @@ class _AddEntryScreenState extends State<AddEntryScreen>
     Widget bubble(_Phase p) {
       final idx = phases.indexOf(p);
       final curIdx = phases.indexOf(_phase);
-      final completed = idx < curIdx || (idx == curIdx && _isPhaseFilled(p));
-      final isCurrent = idx == curIdx;
+      final completed = _onePage
+          ? _isPhaseFilled(p)
+          : idx < curIdx || (idx == curIdx && _isPhaseFilled(p));
+      final isCurrent = _onePage
+          ? p == phases.where((x) => !_isPhaseFilled(x)).firstOrNull
+          : idx == curIdx;
 
       Widget inner;
       if (completed) {
@@ -488,20 +590,20 @@ class _AddEntryScreenState extends State<AddEntryScreen>
       Color completedBg() {
         switch (p) {
           case _Phase.category:
-            return Colors.purple.withValues(alpha: 0.18);
+            return Accents.purple.withValues(alpha: 0.18);
           case _Phase.source:
-            return Colors.green.withValues(alpha: 0.18);
+            return Accents.green.withValues(alpha: 0.18);
           case _Phase.amount:
-            return Colors.red.withValues(alpha: 0.15);
+            return Accents.red.withValues(alpha: 0.15);
           case _Phase.name:
-            return Colors.indigo.withValues(alpha: 0.15);
+            return Accents.indigo.withValues(alpha: 0.15);
           case _Phase.paidOrDue:
             return cs.primaryContainer;
         }
       }
 
       return GestureDetector(
-        onTap: completed ? () => _editChip(p) : null,
+        onTap: _onePage || completed ? () => _editChip(p) : null,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 220),
           width: 44,
@@ -567,12 +669,12 @@ class _AddEntryScreenState extends State<AddEntryScreen>
         if (_cat == null) return const Icon(Icons.help_outline, size: 22);
         return RawCategoryIcon(icon: _cat!.icon, color: _cat!.color, size: 18);
       case _Phase.name:
-        return const Icon(Icons.label_outline, size: 20, color: Colors.indigo);
+        return Icon(Icons.label_outline, size: 20, color: Accents.indigo);
       case _Phase.amount:
-        return const Icon(
+        return Icon(
           Icons.shopping_bag_outlined,
           size: 20,
-          color: Color(0xFFB71C1C),
+          color: Accents.expense,
         );
     }
   }
@@ -605,6 +707,211 @@ class _AddEntryScreenState extends State<AddEntryScreen>
         ),
       ],
     );
+  }
+
+  void _submit() {
+    _name = _nameCtrl.text.trim();
+    _save();
+  }
+
+  /// Every step at once, in the same order as step by step.
+  Widget _buildOnePage() {
+    Widget section(_Phase phase, Widget child) => Padding(
+      key: _sectionKeys[phase],
+      padding: const EdgeInsets.only(bottom: 24),
+      child: child,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _datePickerCard(),
+        section(_Phase.paidOrDue, _paidOrDueToggle()),
+        if (_paysFromAccount) section(_Phase.source, _inSource()),
+        section(_Phase.category, _inCategory()),
+        section(
+          _Phase.amount,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _question('How much?'),
+              TutorialTarget(
+                id: TutorialTargetIds.entryAmountField,
+                child: _amountField(autofocus: false, hero: true),
+              ),
+              _funding(),
+            ],
+          ),
+        ),
+        section(
+          _Phase.name,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _question('What was it for? (optional)'),
+              TutorialTarget(
+                id: TutorialTargetIds.entryNameChip,
+                child: _nameField(autofocus: false),
+              ),
+              const SizedBox(height: 14),
+              ..._nameSuggestions(),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _question(String text) => Padding(
+    padding: const EdgeInsets.only(top: 4, bottom: 10),
+    child: Text(
+      text,
+      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+      textAlign: TextAlign.center,
+    ),
+  );
+
+  Widget _paidOrDueToggle() {
+    if (_hasClearedDue) {
+      return Text(
+        '${formatMoney(widget.existing!.paidAmount)} already paid',
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+      );
+    }
+    return TutorialTarget(
+      id: TutorialTargetIds.entryPaidDue,
+      child: SegmentedButton<String>(
+        showSelectedIcon: false,
+        segments: const [
+          ButtonSegment(value: 'paid', label: Text('✅ Paid')),
+          ButtonSegment(value: 'due', label: Text('📝 Due / Owe')),
+        ],
+        selected: {_status},
+        onSelectionChanged: (v) => setState(() => _status = v.first),
+      ),
+    );
+  }
+
+  /// What the chosen account has, and who covers the rest when it is short.
+  Widget _funding() {
+    if (!_paysFromAccount || _src == null) return const SizedBox.shrink();
+    final cs = Theme.of(context).colorScheme;
+    final payers = _payers;
+    final available = payers.map(_available).toList();
+    final shares = splitPayment(_amount, available);
+    final short = shares.last - available.last;
+    final isShort = _amount > 0 && short > 0;
+    final others = _sources
+        .where((s) => !payers.any((p) => p.id == s.id) && _available(s) > 0)
+        .toList();
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < payers.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: [
+                  Text(payers[i].icon, style: const TextStyle(fontSize: 20)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          payers[i].name,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          '${formatMoney(available[i])} available',
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: cs.onSurface.withValues(alpha: 0.7),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (payers.length > 1)
+                    Text(
+                      'pays ${formatMoney(shares[i])}',
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  if (i > 0)
+                    IconButton(
+                      tooltip: 'Remove ${payers[i].name}',
+                      icon: const Icon(Icons.close, size: 20),
+                      onPressed: () =>
+                          setState(() => _extraSources.removeAt(i - 1)),
+                    ),
+                ],
+              ),
+            ),
+          if (isShort)
+            Text(
+              '${formatMoney(short)} more than '
+              '${payers.length == 1 ? '${payers.first.name} has' : 'these accounts have'}'
+              '${others.isEmpty ? '. No other account has money to cover it.' : ''}',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: cs.error,
+              ),
+            ),
+          if (isShort && others.isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => _addPayer(others),
+                icon: const Icon(Icons.add),
+                label: const Text('Pay the rest from another account'),
+              ),
+            ),
+          if (payers.length > 1 && !isShort)
+            Text(
+              'Saved as one entry per account.',
+              style: TextStyle(
+                fontSize: 13,
+                color: cs.onSurface.withValues(alpha: 0.7),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _addPayer(List<IncomeSource> others) async {
+    final picked = await showDialog<IncomeSource>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Pay the rest from'),
+        children: [
+          for (final s in others)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, s),
+              child: Row(
+                children: [
+                  Text(s.icon, style: const TextStyle(fontSize: 22)),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(s.name)),
+                  Text(formatMoney(_available(s))),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (picked != null && mounted) setState(() => _extraSources.add(picked));
   }
 
   Widget _datePickerCard() {
@@ -841,7 +1148,7 @@ class _AddEntryScreenState extends State<AddEntryScreen>
                 child: InkWell(
                   borderRadius: BorderRadius.circular(12),
                   onTap: () {
-                    setState(() => _src = s);
+                    _selectSource(s);
                     _advance();
                   },
                   child: Container(
@@ -873,7 +1180,7 @@ class _AddEntryScreenState extends State<AddEntryScreen>
                                 ),
                               ),
                               Text(
-                                formatMoney(s.balance),
+                                formatMoney(_available(s)),
                                 style: TextStyle(
                                   fontSize: 13,
                                   color: cs.onSurface.withValues(alpha: 0.55),
@@ -977,15 +1284,22 @@ class _AddEntryScreenState extends State<AddEntryScreen>
           child: GestureDetector(
             onTap: () async {
               setState(() => _cat = c);
-              _suggestions = await DatabaseHelper.instance.getSuggestions(
+              final suggestions = await DatabaseHelper.instance.getSuggestions(
                 c.id!,
               );
+              if (!mounted || _cat?.id != c.id) return;
+              setState(() => _suggestions = suggestions);
               _advance();
             },
             child: Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(16),
-                color: cs.surfaceContainerHighest,
+                color: _onePage && _cat?.id == c.id
+                    ? cs.primaryContainer
+                    : cs.surfaceContainerHighest,
+                border: _onePage && _cat?.id == c.id
+                    ? Border.all(color: cs.primary, width: 2)
+                    : null,
               ),
               padding: const EdgeInsets.all(6),
               child: Column(
@@ -1014,75 +1328,79 @@ class _AddEntryScreenState extends State<AddEntryScreen>
   }
 
   Widget _inName() {
-    final cs = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Padding(
-          padding: EdgeInsets.only(top: 4, bottom: 10),
-          child: Text(
-            'What was it for?',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-            textAlign: TextAlign.center,
-          ),
-        ),
-
+        _question('What was it for?'),
         _amountField(autofocus: false, hero: false),
+        _funding(),
         const SizedBox(height: 14),
-        Builder(
-          builder: (fieldCtx) => TextField(
-            controller: _nameCtrl,
-            focusNode: _nameFocus,
-            autofocus: true,
-            textCapitalization: TextCapitalization.sentences,
-            textInputAction: TextInputAction.done,
-            style: const TextStyle(fontSize: 17),
-            onTap: () => _ensureFieldVisible(fieldCtx),
-            onSubmitted: (v) {
-              setState(() => _name = v.trim());
-              _commitFromName();
-            },
-            decoration: const InputDecoration(
-              labelText: 'Name',
-              hintText: 'e.g. Lunch, Bus fare, Groceries',
-              border: OutlineInputBorder(),
-            ),
-          ),
+        _nameField(autofocus: true),
+        const SizedBox(height: 14),
+        ..._nameSuggestions(),
+      ],
+    );
+  }
+
+  Widget _nameField({required bool autofocus}) {
+    return Builder(
+      builder: (fieldCtx) => TextField(
+        controller: _nameCtrl,
+        focusNode: _nameFocus,
+        autofocus: autofocus,
+        textCapitalization: TextCapitalization.sentences,
+        textInputAction: TextInputAction.done,
+        style: const TextStyle(fontSize: 17),
+        onTap: () => _ensureFieldVisible(fieldCtx),
+        onChanged: _onePage ? (v) => setState(() => _name = v.trim()) : null,
+        onSubmitted: (v) {
+          setState(() => _name = v.trim());
+          if (_onePage) return;
+          _commitFromName();
+        },
+        decoration: const InputDecoration(
+          labelText: 'Name',
+          hintText: 'e.g. Lunch, Bus fare, Groceries',
+          border: OutlineInputBorder(),
         ),
-        const SizedBox(height: 14),
-        if (_suggestions.isNotEmpty) ...[
-          ValueListenableBuilder<String>(
-            valueListenable: handednessNotifier,
-            builder: (_, hand, _) => Align(
-              alignment: hand == 'left'
-                  ? Alignment.centerLeft
-                  : Alignment.centerRight,
-              child: Text(
-                'Suggestions from past entries:',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: cs.onSurface.withValues(alpha: 0.55),
-                ),
+      ),
+    );
+  }
+
+  List<Widget> _nameSuggestions() {
+    final cs = Theme.of(context).colorScheme;
+    return [
+      if (_suggestions.isNotEmpty) ...[
+        ValueListenableBuilder<String>(
+          valueListenable: handednessNotifier,
+          builder: (_, hand, _) => Align(
+            alignment: hand == 'left'
+                ? Alignment.centerLeft
+                : Alignment.centerRight,
+            child: Text(
+              'Suggestions from past entries:',
+              style: TextStyle(
+                fontSize: 12,
+                color: cs.onSurface.withValues(alpha: 0.55),
               ),
             ),
           ),
-          const SizedBox(height: 8),
-          ValueListenableBuilder<String>(
-            valueListenable: handednessNotifier,
-            builder: (_, hand, _) => Wrap(
-              key: _nameSuggestionsKey,
-              spacing: 8,
-              runSpacing: 8,
-              alignment: hand == 'left'
-                  ? WrapAlignment.start
-                  : WrapAlignment.end,
-              children: _suggestions.reversed
-                  .map(
+        ),
+        const SizedBox(height: 8),
+        ValueListenableBuilder<String>(
+          valueListenable: handednessNotifier,
+          builder: (_, hand, _) => Wrap(
+            key: _nameSuggestionsKey,
+            spacing: 8,
+            runSpacing: 8,
+            alignment: hand == 'left' ? WrapAlignment.start : WrapAlignment.end,
+            children: _suggestions.reversed
+                .map(
                   (s) => GestureDetector(
                     onTap: () {
                       _nameCtrl.text = s;
                       setState(() => _name = s);
-                      _commitFromName();
+                      if (!_onePage) _commitFromName();
                     },
                     child: Container(
                       padding: const EdgeInsets.symmetric(
@@ -1107,16 +1425,10 @@ class _AddEntryScreenState extends State<AddEntryScreen>
                   ),
                 )
                 .toList(),
-            ),
           ),
-        ],
-        const SizedBox(height: 20),
-        _primaryButton(widget.existing == null ? 'Save' : 'Update', () {
-          setState(() => _name = _nameCtrl.text.trim());
-          _commitFromName();
-        }, big: true),
+        ),
       ],
-    );
+    ];
   }
 
   Widget _inAmount() {
@@ -1135,15 +1447,10 @@ class _AddEntryScreenState extends State<AddEntryScreen>
           id: TutorialTargetIds.entryAmountField,
           child: _amountField(autofocus: true, hero: true),
         ),
+        _funding(),
         const SizedBox(height: 16),
 
         _optionalNameChip(),
-        const SizedBox(height: 20),
-        _primaryButton(
-          widget.existing == null ? 'Save' : 'Update',
-          _save,
-          big: true,
-        ),
       ],
     );
   }
@@ -1155,6 +1462,8 @@ class _AddEntryScreenState extends State<AddEntryScreen>
       controller: _amountCtrl,
       focusNode: _amountFocus,
       autofocus: autofocus,
+      // Keeps the balance under the field above the keyboard.
+      scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 160),
       keyboardType: const TextInputType.numberWithOptions(
         signed: false,
         decimal: true,
@@ -1178,7 +1487,7 @@ class _AddEntryScreenState extends State<AddEntryScreen>
           return;
         }
 
-        if (_phase != _Phase.name) {
+        if (!_onePage && _phase != _Phase.name) {
           _editChip(_Phase.name);
         } else {
           _nameFocus.requestFocus();
@@ -1473,59 +1782,61 @@ class _AddEntryScreenState extends State<AddEntryScreen>
                             ? WrapAlignment.start
                             : WrapAlignment.end,
                         children: suggestionsForEmoji(iconCtrl.text).map((s) {
-                        final exists = _categories.any(
-                          (c) => c.name.toLowerCase() == s.toLowerCase(),
-                        );
-                        if (exists) return const SizedBox.shrink();
-                        return GestureDetector(
-                          onTap: () {
-                            nameCtrl.text = s;
-                            Navigator.pop(ctx, true);
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Theme.of(ctx).colorScheme.primaryContainer
-                                  .withValues(alpha: 0.5),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: Theme.of(
-                                  ctx,
-                                ).colorScheme.primary.withValues(alpha: 0.5),
+                          final exists = _categories.any(
+                            (c) => c.name.toLowerCase() == s.toLowerCase(),
+                          );
+                          if (exists) return const SizedBox.shrink();
+                          return GestureDetector(
+                            onTap: () {
+                              nameCtrl.text = s;
+                              Navigator.pop(ctx, true);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Theme.of(ctx)
+                                    .colorScheme
+                                    .primaryContainer
+                                    .withValues(alpha: 0.5),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: Theme.of(
+                                    ctx,
+                                  ).colorScheme.primary.withValues(alpha: 0.5),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    iconCtrl.text,
+                                    style: const TextStyle(fontSize: 14),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    s,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: Theme.of(
+                                        ctx,
+                                      ).colorScheme.onPrimaryContainer,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Icon(
+                                    Icons.add_circle,
+                                    size: 13,
+                                    color: Theme.of(ctx).colorScheme.primary,
+                                  ),
+                                ],
                               ),
                             ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  iconCtrl.text,
-                                  style: const TextStyle(fontSize: 14),
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  s,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: Theme.of(
-                                      ctx,
-                                    ).colorScheme.onPrimaryContainer,
-                                  ),
-                                ),
-                                const SizedBox(width: 3),
-                                Icon(
-                                  Icons.add_circle,
-                                  size: 13,
-                                  color: Theme.of(ctx).colorScheme.primary,
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }).toList(),
+                          );
+                        }).toList(),
                       ),
                     ),
                     const SizedBox(height: 10),

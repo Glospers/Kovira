@@ -22,43 +22,43 @@ class MainScreenChrome {
   static MainScreenChrome of(MainScreen s) {
     switch (s) {
       case MainScreen.dashboard:
-        return const MainScreenChrome(
+        return MainScreenChrome(
           Icons.shopping_bag_outlined,
           PageColors.dashboard,
           'Expenses',
         );
       case MainScreen.records:
-        return const MainScreenChrome(
+        return MainScreenChrome(
           Icons.history,
           PageColors.records,
           'Records',
         );
       case MainScreen.accounts:
-        return const MainScreenChrome(
+        return MainScreenChrome(
           Icons.account_balance_wallet_outlined,
           PageColors.accounts,
           'Income Sources',
         );
       case MainScreen.bills:
-        return const MainScreenChrome(
+        return MainScreenChrome(
           Icons.receipt_long,
           PageColors.bills,
           'Bills',
         );
       case MainScreen.categories:
-        return const MainScreenChrome(
+        return MainScreenChrome(
           Icons.category_outlined,
           PageColors.categories,
           'Tags',
         );
       case MainScreen.budget:
-        return const MainScreenChrome(
+        return MainScreenChrome(
           Icons.pie_chart_outline,
           PageColors.budget,
           'Budget',
         );
       case MainScreen.goals:
-        return const MainScreenChrome(
+        return MainScreenChrome(
           Icons.flag_outlined,
           PageColors.goals,
           'Goals',
