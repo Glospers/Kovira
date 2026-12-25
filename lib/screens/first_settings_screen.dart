@@ -7,6 +7,7 @@ import '../utils/currency_symbol.dart';
 import '../utils/money_input.dart';
 import '../widgets/choice_button.dart';
 import '../widgets/currency_picker.dart';
+import '../widgets/entry_style_picker.dart';
 import '../widgets/palette_preview.dart';
 import 'backup_screen.dart';
 
@@ -136,26 +137,18 @@ class FirstSettingsScreen extends StatelessWidget {
                 Text('Chosen from your region.', style: faded),
               const SizedBox(height: 26),
               const _Heading(Icons.edit_note, 'Adding expenses and bills'),
-              Row(
-                children: [
-                  ChoiceButton(
-                    label: 'Step by step',
-                    selected: style == EntryStyle.stepByStep,
-                    onTap: () => _setEntryStyle(EntryStyle.stepByStep),
-                  ),
-                  const SizedBox(width: 8),
-                  ChoiceButton(
-                    label: 'All on one page',
-                    selected: style == EntryStyle.onePage,
-                    onTap: () => _setEntryStyle(EntryStyle.onePage),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
+              EntryStylePicker(selected: style, onChanged: _setEntryStyle),
+              const SizedBox(height: 12),
               Text(
                 style == EntryStyle.stepByStep
                     ? 'Kovira asks one question at a time.'
                     : 'Everything is on one form, to fill in any order.',
+                style: faded,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Not sure? Pick either one. You can switch at any time in '
+                'Settings, under Adding expenses and bills.',
                 style: faded,
               ),
               const SizedBox(height: 26),

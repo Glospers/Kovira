@@ -79,6 +79,10 @@ void main() {
       expect(find.textContaining('£'), findsOneWidget);
 
       await tap(tester, 'All on one page');
+      // Long enough for the previews to show every question.
+      for (var i = 0; i < 90; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
       await tap(tester, 'Restore a backup');
       expect(find.byType(BackupScreen), findsOneWidget);
       await tester.binding.handlePopRoute();
