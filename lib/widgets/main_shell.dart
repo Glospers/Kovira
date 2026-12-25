@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import '../theme/accents.dart';
 import 'package:flutter/services.dart';
 import '../screens/home_screen.dart';
 import '../screens/income_sources_screen.dart';
@@ -26,6 +25,7 @@ import 'bill_attention.dart';
 import 'live_icon.dart';
 import 'main_menu_sheet.dart';
 import 'main_tab_bar.dart';
+import 'app_message.dart';
 
 abstract class ShellRefreshable {
   void refreshFromShell();
@@ -525,7 +525,7 @@ class MainShellState extends State<MainShell>
         ? '${first.icon} ${first.name} paid automatically: '
               '${formatMoney(first.amount)}'
         : '${paid.length} bills paid automatically';
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    showMessage(context, message, kind: MessageKind.done);
   }
 
   Future<void> _showLostKeyNotice() => showDialog<void>(
@@ -668,44 +668,10 @@ class MainShellState extends State<MainShell>
         now.difference(_lastBackPress!) > const Duration(seconds: 2)) {
       _lastBackPress = now;
       if (mounted) {
-        final cs = Theme.of(context).colorScheme;
-        final orange = Accents.orange;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            padding: EdgeInsets.zero,
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 2),
-            content: Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: cs.surface,
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: orange, width: 1.5),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.exit_to_app, size: 16, color: orange),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Press back again to exit',
-                      style: TextStyle(
-                        color: orange,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        showMessage(
+          context,
+          'Press back again to exit',
+          icon: Icons.exit_to_app,
         );
       }
       return;

@@ -17,6 +17,7 @@ import '../widgets/live_icon.dart';
 import '../widgets/main_shell.dart';
 import 'backup_screen.dart';
 import 'theme_browser_screen.dart';
+import '../widgets/app_message.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -169,40 +170,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     MainShell.refreshAllPages();
     if (!mounted) return;
-    final cs = Theme.of(context).colorScheme;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        padding: EdgeInsets.zero,
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-        content: Center(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            decoration: BoxDecoration(
-              color: cs.surface,
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: Accents.red, width: 1.5),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.delete_forever, size: 16, color: Accents.red),
-                SizedBox(width: 8),
-                Text(
-                  'All data has been reset',
-                  style: TextStyle(
-                    color: Accents.red,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+    showMessage(
+      context,
+      'All data has been reset',
+      kind: MessageKind.error,
+      icon: Icons.delete_forever,
     );
     Navigator.pop(context, true);
   }
@@ -211,42 +183,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await LearnService.instance.resetAll();
     await TutorialService.instance.resetAll();
     if (!mounted) return;
-    final cs = Theme.of(context).colorScheme;
-    final orange = Accents.orange;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        padding: EdgeInsets.zero,
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-        content: Center(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            decoration: BoxDecoration(
-              color: cs.surface,
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: orange, width: 1.5),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.refresh, size: 16, color: orange),
-                const SizedBox(width: 8),
-                Text(
-                  'Learn progress reset',
-                  style: TextStyle(
-                    color: orange,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+    showMessage(context, 'Learn progress reset', icon: Icons.refresh);
   }
 
   @override
@@ -414,11 +351,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           const ClipboardData(text: supportEmail),
                         );
                         if (ctx.mounted) {
-                          ScaffoldMessenger.of(ctx).showSnackBar(
-                            const SnackBar(
-                              content: Text('Email copied'),
-                              duration: Duration(seconds: 2),
-                            ),
+                          showMessage(
+                            ctx,
+                            'Email copied',
+                            kind: MessageKind.done,
                           );
                         }
                       },

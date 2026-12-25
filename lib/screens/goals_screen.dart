@@ -18,6 +18,7 @@ import 'settings_screen.dart';
 import '../tutorial/tutorial_targets.dart';
 import '../tutorial/tutorial_ids.dart';
 import '../tutorial/tutorial_service.dart';
+import '../widgets/app_message.dart';
 
 const goalIconPalette = [
   '🎯',
@@ -471,13 +472,10 @@ class _GoalsScreenState extends State<GoalsScreen>
 
   Future<void> _contribute(Goal g) async {
     if (_sources.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Add an income source first — goals move money to '
-            'and from your income sources.',
-          ),
-        ),
+      showMessage(
+        context,
+        'Add an income source first — goals move money to '
+        'and from your income sources.',
       );
       return;
     }
@@ -943,7 +941,10 @@ class _GoalsScreenState extends State<GoalsScreen>
                     tint: tint,
                     ratio: ratio,
                     fill: fill,
-                    textColor: Accents.onAccent,
+                    // White is too faint on the light fills.
+                    textColor: Theme.of(context).brightness == Brightness.dark
+                        ? Accents.onAccent
+                        : Colors.black87,
                     overFill: true,
                   ),
                 ),
@@ -1072,7 +1073,11 @@ class _GoalCardContent extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: overFill ? textColor : fill,
+                  color:
+                      overFill ||
+                          Theme.of(context).brightness == Brightness.light
+                      ? textColor
+                      : fill,
                 ),
               ),
             ],

@@ -3,6 +3,7 @@ import '../theme/accents.dart';
 import '../data/backup_service.dart';
 import '../data/database_helper.dart';
 import '../widgets/live_icon.dart';
+import '../widgets/app_message.dart';
 
 class BackupScreen extends StatefulWidget {
   const BackupScreen({super.key});
@@ -80,44 +81,11 @@ class _BackupScreenState extends State<BackupScreen> {
     if (!confirm || !mounted) return;
     final ok = await BackupService.instance.importFromRaw(context, raw);
     if (ok && mounted) {
-      final cs = Theme.of(context).colorScheme;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          padding: EdgeInsets.zero,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-          content: Center(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: cs.surface,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: Accents.green, width: 1.5),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.download_done_outlined,
-                    size: 16,
-                    color: Accents.green,
-                  ),
-                  SizedBox(width: 8),
-                  Text(
-                    'Restored from backup file',
-                    style: TextStyle(
-                      color: Accents.green,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+      showMessage(
+        context,
+        'Restored from backup file',
+        kind: MessageKind.done,
+        icon: Icons.download_done_outlined,
       );
     }
   }

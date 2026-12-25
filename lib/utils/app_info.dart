@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../widgets/app_message.dart';
 
-const appVersion = '3.2.0';
+const appVersion = '3.2.1';
 const studioName = 'Glosper Studio';
 const studioWebsite = 'glosperstudio.com';
 const supportEmail = 'comms@glosperstudio.com';
@@ -27,10 +28,10 @@ Future<void> emailStudio(
   await Clipboard.setData(
     ClipboardData(text: '$supportEmail\n$subject\n\n$body'.trim()),
   );
-  messenger.showSnackBar(
-    const SnackBar(
-      content: Text('No email app found. Address and message copied.'),
-    ),
+  showMessageOn(
+    messenger,
+    'No email app found. Address and message copied.',
+    kind: MessageKind.done,
   );
 }
 

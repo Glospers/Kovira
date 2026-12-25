@@ -18,6 +18,7 @@ import 'settings_screen.dart';
 import '../tutorial/tutorial_targets.dart';
 import '../tutorial/tutorial_ids.dart';
 import '../tutorial/tutorial_service.dart';
+import '../widgets/app_message.dart';
 
 class CategoryEditorScreen extends StatefulWidget {
   const CategoryEditorScreen({super.key});
@@ -352,9 +353,7 @@ class _CategoryEditorScreenState extends State<CategoryEditorScreen>
           _load();
         }
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Uncategorized cannot be deleted.')),
-        );
+        showMessage(context, 'Uncategorized cannot be deleted.');
       }
     }
   }

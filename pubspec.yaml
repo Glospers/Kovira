@@ -1,7 +1,7 @@
 name: kovira
 description: 'Kovira - personal ledger for mixed cash and digital economies'
 publish_to: 'none'
-version: 3.2.0+198
+version: 3.2.1+199
 
 environment:
     sdk: ^3.10.4

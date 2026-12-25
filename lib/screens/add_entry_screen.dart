@@ -18,6 +18,7 @@ import '../tutorial/tutorial_ids.dart';
 import '../tutorial/tutorial_service.dart';
 import '../tutorial/tutorial_targets.dart';
 import '../widgets/live_icon.dart';
+import '../widgets/app_message.dart';
 
 class AddEntryScreen extends StatefulWidget {
   final LedgerEntry? existing;
@@ -445,9 +446,7 @@ class _AddEntryScreenState extends State<AddEntryScreen>
   }
 
   void _snack(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), duration: const Duration(seconds: 2)),
-    );
+    showMessage(context, msg);
   }
 
   Future<void> _pickDate() async {
@@ -635,9 +634,12 @@ class _AddEntryScreenState extends State<AddEntryScreen>
 
     return Padding(
       padding: const EdgeInsets.only(top: 10),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: widgets,
+      child: SizedBox(
+        width: double.infinity,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(mainAxisSize: MainAxisSize.min, children: widgets),
+        ),
       ),
     );
   }
@@ -1307,7 +1309,12 @@ class _AddEntryScreenState extends State<AddEntryScreen>
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            RawCategoryIcon(icon: c.icon, color: c.color, size: 26),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: RawCategoryIcon(icon: c.icon, color: c.color, size: 26),
+              ),
+            ),
             const SizedBox(height: 6),
             Text(
               c.name,

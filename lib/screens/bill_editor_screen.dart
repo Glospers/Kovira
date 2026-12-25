@@ -19,6 +19,7 @@ import '../utils/money_input.dart';
 import '../utils/notif_permission.dart';
 import '../widgets/category_icon.dart';
 import '../widgets/emoji_picker_sheet.dart';
+import '../widgets/app_message.dart';
 
 const billIconPalette = [
   '🧾', '💡', '⚡', '🚰', '🔥', '📶', '📺', '🌐', //
@@ -225,9 +226,7 @@ class _BillEditorScreenState extends State<BillEditorScreen> {
       return;
     }
     if (_tagId == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Pick a tag.')));
+      showMessage(context, 'Pick a tag.');
       return;
     }
     setState(() => _saving = true);

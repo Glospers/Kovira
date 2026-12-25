@@ -27,6 +27,7 @@ import '../widgets/main_menu_sheet.dart';
 import '../tutorial/tutorial_ids.dart';
 import '../tutorial/tutorial_service.dart';
 import '../tutorial/tutorial_targets.dart';
+import '../widgets/app_message.dart';
 
 const _sourceColors = [
   0xFF4CAF50,
@@ -989,11 +990,7 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
       _load();
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('You must keep at least one active income source.'),
-        ),
-      );
+      showMessage(context, 'You must keep at least one active income source.');
     }
   }
 
@@ -1490,9 +1487,7 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
     }
     if (amount <= 0) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Invalid amount.')));
+      showMessage(context, 'Invalid amount.');
       return;
     }
     await DatabaseHelper.instance.addIncome(
@@ -1656,41 +1651,10 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
   }) async {
     if (activeSources.length < 2) {
       if (!mounted) return;
-      final cs = Theme.of(context).colorScheme;
-      final orange = Accents.orange;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          padding: EdgeInsets.zero,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-          content: Center(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: cs.surface,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: orange, width: 1.5),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.swap_horiz, size: 16, color: orange),
-                  const SizedBox(width: 8),
-                  Text(
-                    'You need at least two income sources',
-                    style: TextStyle(
-                      color: orange,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+      showMessage(
+        context,
+        'You need at least two income sources',
+        icon: Icons.swap_horiz,
       );
       return;
     }
@@ -2239,11 +2203,7 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
     final toSrc = activeSources.where((s) => s.id == t.toSourceId).firstOrNull;
     if (fromSrc == null || toSrc == null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Transfer references a missing income source.'),
-        ),
-      );
+      showMessage(context, 'Transfer references a missing income source.');
       return;
     }
 
@@ -2462,14 +2422,21 @@ class _IncomeSourcesScreenState extends State<IncomeSourcesScreen>
                         color: fg.withValues(alpha: 0.92),
                       ),
                     ),
-                    const Spacer(),
-                    Text(
-                      '${deviceCurrencySymbol(context)}${formatMoney(total)}',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: fg,
-                        letterSpacing: 0.2,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          '${deviceCurrencySymbol(context)}'
+                          '${formatMoney(total)}',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: fg,
+                            letterSpacing: 0.2,
+                          ),
+                        ),
                       ),
                     ),
                   ],

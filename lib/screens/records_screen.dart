@@ -22,6 +22,7 @@ import '../widgets/live_icon.dart';
 import '../widgets/big_action_button.dart';
 import '../widgets/main_menu_sheet.dart';
 import '../widgets/main_shell.dart';
+import '../widgets/app_message.dart';
 
 export '../models/record_sort.dart' show RecordSort;
 
@@ -1238,12 +1239,17 @@ class _RecordsScreenState extends State<RecordsScreen>
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Text(
-                                      monthLabel,
-                                      style: TextStyle(
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.bold,
-                                        color: cs.onSurface,
+                                    Flexible(
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          monthLabel,
+                                          style: TextStyle(
+                                            fontSize: 20,
+                                            fontWeight: FontWeight.bold,
+                                            color: cs.onSurface,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                     const SizedBox(width: 4),
@@ -1438,18 +1444,36 @@ class _RecordsScreenState extends State<RecordsScreen>
         : ListView(
             children: days.map((dayKey) {
               final dayEntries = byDay[dayKey]!;
+              final daySpent = dayEntries.fold(
+                0,
+                (total, e) => total + e.clearedExpenseAmount,
+              );
+              final dayStyle = TextStyle(
+                fontWeight: FontWeight.bold,
+                color: cs.onSurface.withValues(alpha: 0.5),
+                fontSize: 15,
+              );
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
-                    child: Text(
-                      DateFormat('EEE, dd').format(DateTime.parse(dayKey)),
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: cs.onSurface.withValues(alpha: 0.5),
-                        fontSize: 15,
-                      ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            DateFormat(
+                              'EEE, dd',
+                            ).format(DateTime.parse(dayKey)),
+                            style: dayStyle,
+                          ),
+                        ),
+                        if (daySpent > 0)
+                          Text(
+                            'Spent ${formatMoney(daySpent)}',
+                            style: dayStyle,
+                          ),
+                      ],
                     ),
                   ),
                   ...dayEntries.map((e) => _tile(e)),
@@ -2364,9 +2388,7 @@ class _RecordsScreenState extends State<RecordsScreen>
     final newAmount = parseCents(amountCtrl.text) ?? 0;
     if (newAmount <= 0) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Amount must be greater than zero.')),
-      );
+      showMessage(context, 'Amount must be greater than zero.');
       return;
     }
     final updated = LedgerEntry(
@@ -2543,20 +2565,12 @@ class _RecordsScreenState extends State<RecordsScreen>
     if (ok != true) return;
     if (fromSrc == null || toSrc == null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Pick both a From and a To income source.'),
-        ),
-      );
+      showMessage(context, 'Pick both a From and a To income source.');
       return;
     }
     if (fromSrc!.id == toSrc!.id) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('From and To must be different income sources.'),
-        ),
-      );
+      showMessage(context, 'From and To must be different income sources.');
       return;
     }
     final from = fromSrc!;
@@ -2564,16 +2578,12 @@ class _RecordsScreenState extends State<RecordsScreen>
     final newAmount = parseCents(amountCtrl.text) ?? 0;
     if (newAmount <= 0) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Amount must be greater than zero.')),
-      );
+      showMessage(context, 'Amount must be greater than zero.');
       return;
     }
     if (from.id == to.id) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('From and To must be different.')),
-      );
+      showMessage(context, 'From and To must be different.');
       return;
     }
     final noteFinal = noteCtrl.text.trim().isEmpty

@@ -166,7 +166,8 @@ void main() {
     tester,
   ) async {
     await open(tester, const SizedBox());
-    final due = DateTime.now().subtract(const Duration(days: 1));
+    final now = DateTime.now();
+    final due = DateTime(now.year, now.month, now.day - 1, 9);
     await DatabaseHelper.instance.addBillTemplate(
       BillTemplate(
         name: 'Rent',

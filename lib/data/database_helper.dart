@@ -1278,7 +1278,20 @@ class DatabaseHelper {
       await insertAll('category_budgets', budgets);
       await insertAll('category_budget_months', budgetMonths);
       await insertAll('goals', goals);
+
+      // The start-of-month amounts in a backup only count for the month it was
+      // made in. From an older one, the balances are the start of this month.
+      final made = DateTime.tryParse('${data['exportedAt']}');
+      if (made != null && _monthKey(made) == _monthKey(DateTime.now())) {
+        await txn.insert('app_meta', {
+          'key': 'last_snapshot',
+          'value': _monthKey(made),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      } else {
+        await txn.delete('app_meta', where: "key = 'last_snapshot'");
+      }
     });
+    await snapshotMonthlyStart();
     _changed();
   }
 
@@ -1586,10 +1599,12 @@ class DatabaseHelper {
     );
   }
 
+  static String _monthKey(DateTime date) =>
+      '${date.year}-${date.month.toString().padLeft(2, '0')}';
+
   Future<void> snapshotMonthlyStart() async {
     final db = await database;
-    final now = DateTime.now();
-    final key = '${now.year}-${now.month.toString().padLeft(2, '0')}';
+    final key = _monthKey(DateTime.now());
     final prefs = await db.rawQuery(
       "SELECT value FROM app_meta WHERE key = 'last_snapshot'",
     );

@@ -701,7 +701,7 @@ class _HomeScreenState extends State<HomeScreen>
       1.0,
       1.6,
     );
-    final scaleExtra = (textScale - 1.0) * 20.0;
+    final scaleExtra = (textScale - 1.0) * 64.0;
     int extraRows = 0;
     if (_topPageIndex == 0 && _goalsExpanded) {
       extraRows = goals.length > 2 ? goals.length - 2 : 0;
@@ -1235,46 +1235,44 @@ class _HomeScreenState extends State<HomeScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Text(
-              'Sources (${ranked.length}) | Total',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: fg.withValues(alpha: 0.75),
-              ),
+        _cardHeader(
+          label: Text(
+            'Sources (${ranked.length}) | Total',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: fg.withValues(alpha: 0.75),
             ),
-            const Spacer(),
-
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-              decoration: BoxDecoration(
-                color: fg.withValues(alpha: 0.18),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.account_balance_wallet_outlined,
-                    size: 16,
-                    color: fg.withValues(alpha: 0.9),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '${deviceCurrencySymbol(context)}${formatMoney(totalMoney)}',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.2,
-                      color: fg,
-                    ),
-                  ),
-                ],
-              ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          amount: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+            decoration: BoxDecoration(
+              color: fg.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(14),
             ),
-          ],
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.account_balance_wallet_outlined,
+                  size: 16,
+                  color: fg.withValues(alpha: 0.9),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '${deviceCurrencySymbol(context)}${formatMoney(totalMoney)}',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.2,
+                    color: fg,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
         const SizedBox(height: 2),
 
@@ -1289,6 +1287,22 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ),
       ],
+    );
+  }
+
+  /// The amount shrinks before it can run off a small screen.
+  Widget _cardHeader({required Widget label, required Widget amount}) {
+    return LayoutBuilder(
+      builder: (_, box) => Row(
+        children: [
+          Expanded(child: label),
+          const SizedBox(width: 6),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: box.maxWidth * 0.65),
+            child: FittedBox(fit: BoxFit.scaleDown, child: amount),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1805,7 +1819,11 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _expenseSection() {
-    final monthName = DateFormat('MMMM').format(DateTime.now());
+    final now = DateTime.now();
+    final monthName = DateFormat('MMMM').format(now);
+    final spentToday = entries
+        .where((e) => DateUtils.isSameDay(e.date, now))
+        .fold(0, (total, e) => total + e.clearedExpenseAmount);
     final cs = Theme.of(context).colorScheme;
     final lastUsed = <int, DateTime>{};
     final partialCategories = <int>{};
@@ -1831,9 +1849,26 @@ class _HomeScreenState extends State<HomeScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Expenses for $monthName',
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            children: [
+              Text(
+                'Expenses for $monthName',
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                'Today: ${formatMoney(spentToday)}',
+                style: TextStyle(fontSize: 14, color: Accents.red),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 8),
         _inOutHotbar(),

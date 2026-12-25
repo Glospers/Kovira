@@ -15,6 +15,7 @@ import 'database_helper.dart';
 import 'encryption_service.dart';
 import 'notification_service.dart';
 import 'secure_store.dart';
+import '../widgets/app_message.dart';
 
 class _GoogleAuthClient extends http.BaseClient {
   final Map<String, String> _headers;
@@ -558,44 +559,11 @@ class BackupService {
         }
       }
       if (!context.mounted) return;
-      final cs = Theme.of(context).colorScheme;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          padding: EdgeInsets.zero,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-          content: Center(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: cs.surface,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: Accents.green, width: 1.5),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.cloud_done_outlined,
-                    size: 16,
-                    color: Accents.green,
-                  ),
-                  SizedBox(width: 8),
-                  Text(
-                    'Encrypted backup saved to Google Drive',
-                    style: TextStyle(
-                      color: Accents.green,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+      showMessage(
+        context,
+        'Encrypted backup saved to Google Drive',
+        kind: MessageKind.done,
+        icon: Icons.cloud_done_outlined,
       );
     } catch (e) {
       if (!context.mounted) return;
@@ -651,47 +619,11 @@ class BackupService {
       if (!context.mounted) return;
       final success = await importFromRaw(context, raw);
       if (success && context.mounted) {
-        final cs = Theme.of(context).colorScheme;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            padding: EdgeInsets.zero,
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 2),
-            content: Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: cs.surface,
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: Accents.green, width: 1.5),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.cloud_download_outlined,
-                      size: 16,
-                      color: Accents.green,
-                    ),
-                    SizedBox(width: 8),
-                    Text(
-                      'Restored from Google Drive',
-                      style: TextStyle(
-                        color: Accents.green,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        showMessage(
+          context,
+          'Restored from Google Drive',
+          kind: MessageKind.done,
+          icon: Icons.cloud_download_outlined,
         );
       }
     } catch (e) {
@@ -768,45 +700,7 @@ class BackupService {
   );
 
   void _showError(BuildContext context, String msg) {
-    final cs = Theme.of(context).colorScheme;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        padding: EdgeInsets.zero,
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 3),
-        content: Center(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            decoration: BoxDecoration(
-              color: cs.surface,
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: Accents.red, width: 1.5),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.error_outline, size: 16, color: Accents.red),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    msg,
-                    style: TextStyle(
-                      color: Accents.red,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 2,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+    showMessage(context, msg, kind: MessageKind.error);
   }
 
   Future<String?> _promptForPassphrase(

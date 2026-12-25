@@ -20,6 +20,7 @@ import 'bill_editor_screen.dart';
 import 'settings_screen.dart';
 import '../tutorial/tutorial_targets.dart';
 import '../tutorial/tutorial_ids.dart';
+import '../widgets/app_message.dart';
 
 class BillsScreen extends StatefulWidget {
   const BillsScreen({super.key});
@@ -328,19 +329,13 @@ class _BillsScreenState extends State<BillsScreen>
               onPressed: () async {
                 final name = nameCtrl.text.trim();
                 if (name.isEmpty) {
-                  ScaffoldMessenger.of(ctx).showSnackBar(
-                    const SnackBar(content: Text('Tag name cannot be empty.')),
-                  );
+                  showMessage(ctx, 'Tag name cannot be empty.');
                   return;
                 }
                 if (categories.any(
                   (c) => c.name.toLowerCase() == name.toLowerCase(),
                 )) {
-                  ScaffoldMessenger.of(ctx).showSnackBar(
-                    SnackBar(
-                      content: Text('A tag named "$name" already exists.'),
-                    ),
-                  );
+                  showMessage(ctx, 'A tag named "$name" already exists.');
                   return;
                 }
                 final finalIcon = selectedEmoji.isEmpty
@@ -475,9 +470,7 @@ class _BillsScreenState extends State<BillsScreen>
 
     if (recordAmount <= 0) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Enter a valid amount.')));
+      showMessage(context, 'Enter a valid amount.');
       return;
     }
 
@@ -575,9 +568,7 @@ class _BillsScreenState extends State<BillsScreen>
     if (ok != true) return;
     if (selectedSrc == null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Pick an income source to pay from.')),
-      );
+      showMessage(context, 'Pick an income source to pay from.');
       return;
     }
 
@@ -597,14 +588,11 @@ class _BillsScreenState extends State<BillsScreen>
     }
 
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          '${bill.icon} ${bill.name} — '
-          '${formatMoney(recordAmount)} recorded from ${selectedSrc!.name}',
-        ),
-        backgroundColor: Accents.green,
-      ),
+    showMessage(
+      context,
+      '${bill.icon} ${bill.name} — '
+      '${formatMoney(recordAmount)} recorded from ${selectedSrc!.name}',
+      kind: MessageKind.done,
     );
     _load();
   }
