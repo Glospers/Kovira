@@ -96,7 +96,7 @@ encryption.
   the Google Play version to check for app updates. Nothing else.
 - Notification access is used only for reminders you set up yourself.
 
-Read the full [Privacy Policy](https://glospers.github.io/Kovira/privacy.html).
+Read the full [Privacy Policy](https://kovira.glosperstudio.com/privacy).
 
 ## Screenshots
 
